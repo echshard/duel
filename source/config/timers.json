@@ -1,0 +1,7 @@
+{
+  "actionSeconds": 90,
+  "responseSeconds": 30,
+  "rpsSeconds": 20,
+  "reconnectSeconds": 60,
+  "timeoutWarnings": 1
+}

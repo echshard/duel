@@ -1,0 +1,33 @@
+{
+  "name": "core-duel",
+  "private": true,
+  "version": "0.1.0",
+  "description": "오리카(BS, DH, 확격보) 전용 온라인 카드 대전 게임 - 비공식 팬 프로젝트",
+  "license": "AGPL-3.0-or-later",
+  "type": "module",
+  "scripts": {
+    "cards:build": "node packages/cards/scripts/build.mjs",
+    "dev": "pnpm cards:build && pnpm --parallel --filter @core-duel/server --filter @core-duel/client dev",
+    "build": "pnpm cards:build && pnpm --filter @core-duel/client build",
+    "start": "pnpm build && pnpm --filter @core-duel/server start",
+    "test": "pnpm cards:build && vitest run",
+    "test:e2e": "node --no-warnings --import tsx apps/server/test/e2e.ts",
+    "typecheck": "tsc -p apps/client --noEmit && tsc -p apps/server && tsc -p packages/engine",
+    "test:fuzz": "node --no-warnings --import tsx packages/engine/test/fuzz.ts 100"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "tsx": "^4.23.16",
+    "typescript": "^5.6.0",
+    "vitest": "^2.1.0"
+  },
+  "packageManager": "pnpm@10.28.0",
+  "pnpm": {
+    "onlyBuiltDependencies": [
+      "esbuild"
+    ]
+  },
+  "engines": {
+    "node": ">=22.13"
+  }
+}

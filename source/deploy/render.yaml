@@ -1,0 +1,19 @@
+# Render 블루프린트. echshard.github.io 저장소 맨 위에 render.yaml 로 두면
+# https://render.com/deploy?repo=https://github.com/echshard/echshard.github.io 한 번으로 배포됩니다.
+services:
+  - type: web
+    name: core-duel
+    runtime: docker
+    rootDir: core-duel/source
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    plan: 0.5c-512mb # 가장 싼 유료 플랜. free로 바꾸면 15분 동안 접속이 없을 때 잠들고, 계정·전적 저장 파일이 지워집니다
+    healthCheckPath: /api/health
+    autoDeploy: true
+    envVars:
+      - key: DB_FILE
+        value: /app/data/core-duel.db
+    disk:
+      name: core-duel-data
+      mountPath: /app/data
+      sizeGB: 1

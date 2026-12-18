@@ -1,0 +1,12 @@
+{
+  "name": "@core-duel/engine",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "exports": { ".": "./src/index.ts", "./protocol": "./src/protocol.ts", "./online": "./src/online.ts", "./node": "./src/node.ts" },
+  "dependencies": {
+    "@core-duel/cards": "workspace:*",
+    "@core-duel/shared": "workspace:*",
+    "ocgcore-wasm": "0.1.7"
+  }
+}

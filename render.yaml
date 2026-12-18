@@ -1,0 +1,18 @@
+# Render 블루프린트 (무료). Render에서 New → Blueprint → 이 저장소를 고르면 배포됩니다.
+# 무료 서버는 15분 동안 접속이 없으면 잠들고 파일이 지워지므로,
+# 계정·전적은 DATABASE_URL(무료 Neon Postgres)에 보관했다가 켜질 때 복원합니다.
+services:
+  - type: web
+    name: core-duel
+    runtime: docker
+    rootDir: source
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    plan: free
+    healthCheckPath: /api/health
+    autoDeploy: true
+    envVars:
+      - key: DB_FILE
+        value: /tmp/core-duel/core-duel.db
+      - key: DATABASE_URL
+        sync: false # 만들 때 Render가 값을 물어봅니다: Neon의 연결 주소를 붙여 넣으세요

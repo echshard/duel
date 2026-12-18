@@ -1,0 +1,1 @@
+Copied from https://github.com/ProjectIgnis/CardScripts at 9b20eeed2380adace71e19c728b4cbe97fb09d97 (AGPL-3.0-or-later)

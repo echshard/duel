@@ -1,0 +1,62 @@
+/* ───────── 라이브 일러스트: 층마다 다른 깊이와 움직임 ───────── */
+@property --mx { syntax: '<number>'; inherits: true; initial-value: 0; }
+@property --my { syntax: '<number>'; inherits: true; initial-value: 0; }
+
+.live { position: absolute; inset: 0; overflow: hidden; background: #05070c; --mx: 0; --my: 0; }
+.live-layer {
+  position: absolute;
+  inset: -5%;
+  transform: translate3d(calc(var(--mx) * var(--d) * -46px), calc(var(--my) * var(--d) * -28px), 0);
+  will-change: transform;
+}
+.live.interactive .live-layer { transition: transform 0.35s cubic-bezier(0.2, 0.7, 0.3, 1); }
+.live-layer img { width: 100%; height: 100%; object-fit: cover; display: block; user-select: none; }
+.live-layer.k-char { inset: 3% -5% -3%; }
+.live-layer.k-char img { object-fit: contain; filter: drop-shadow(0 30px 60px rgba(0, 0, 0, 0.55)); }
+.live-layer.k-fx img { mix-blend-mode: screen; }
+
+/* 등장 연출에서는 카메라가 스스로 천천히 옆으로 흐른다 */
+.live.camera { animation: liveCam 4.2s cubic-bezier(0.25, 0.6, 0.3, 1) both; }
+@keyframes liveCam { from { --mx: 0.9; --my: 0.35; } to { --mx: -0.25; --my: -0.1; } }
+
+.m-drift { animation: liveDrift 16s ease-in-out infinite alternate; }
+.m-breathe { transform-origin: 50% 92%; animation: liveBreathe 3.8s ease-in-out infinite; }
+.m-sway { transform-origin: 50% 100%; animation: liveSway 6.5s ease-in-out infinite; }
+.m-float { animation: liveFloat 7s ease-in-out infinite; }
+.m-pulse { animation: livePulse 2.6s ease-in-out infinite; }
+@keyframes liveDrift { from { transform: scale(1); } to { transform: scale(1.08) translate(-1%, -1%); } }
+@keyframes liveBreathe { 0%, 100% { transform: translateY(0) scale(1, 1); } 50% { transform: translateY(-0.7%) scale(1.012, 1.024); } }
+@keyframes liveSway { 0%, 100% { transform: rotate(-0.9deg); } 50% { transform: rotate(0.9deg); } }
+@keyframes liveFloat { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-2.4%); } }
+@keyframes livePulse { 0%, 100% { opacity: 0.55; } 50% { opacity: 1; } }
+
+/* 전체 화면 보기 */
+.live-viewer { position: fixed; inset: 0; z-index: 200; background: #000; animation: lvIn 0.35s ease-out; }
+@keyframes lvIn { from { opacity: 0; } to { opacity: 1; } }
+.lv-caption { position: absolute; left: 6vw; bottom: 9vh; display: grid; gap: 6px; color: #fff; text-shadow: 0 2px 18px rgba(0, 0, 0, 0.8); pointer-events: none; }
+.lv-caption small { font-size: 14px; font-weight: 700; color: var(--accent, #fff); opacity: 0.9; }
+.lv-caption b { font-size: clamp(30px, 5vw, 64px); font-weight: 900; letter-spacing: -0.03em; line-height: 1.05; }
+.lv-caption p { margin: 4px 0 0; font-size: 17px; max-width: 40ch; color: #dfe7ef; }
+.lv-close { position: absolute; right: 24px; top: 20px; border: 0; border-radius: 99px; padding: 9px 18px; background: rgba(10, 16, 26, 0.75); color: #fff; font: inherit; font-weight: 700; box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.25); cursor: pointer; }
+.lv-close:hover { background: rgba(30, 44, 62, 0.9); }
+
+.live-open {
+  margin-top: 8px;
+  width: 100%;
+  border: 0;
+  border-radius: 8px;
+  padding: 9px 12px;
+  font: inherit;
+  font-weight: 800;
+  font-size: 13.5px;
+  color: #fff;
+  cursor: pointer;
+  background: linear-gradient(100deg, color-mix(in srgb, var(--accent, #52d3df) 70%, #000), color-mix(in srgb, var(--accent, #52d3df) 35%, #000));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent, #52d3df) 70%, #fff);
+}
+.live-open:hover { filter: brightness(1.15); }
+
+@media (prefers-reduced-motion: reduce) {
+  .live img, .live.camera { animation: none !important; }
+  .live.interactive .live-layer { transition: none; }
+}

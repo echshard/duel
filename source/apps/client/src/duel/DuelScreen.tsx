@@ -1,0 +1,1588 @@
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { LOC, PHASE, POS, type Answer, type CardRef, type CardView, type DuelEvent, type Prompt, type PromptCard, type Seat } from '@core-duel/engine/protocol';
+import { type Card, frameKind } from '@core-duel/shared';
+import { CARDS_BY_ID } from '../data';
+import { CardDetail } from '../components/CardDetail';
+import { LinkMarkers } from '../components/CardFrame';
+import { type Boss, LiveArt, preloadBossArt, useBosses } from '../components/LiveArt';
+import type { DuelController } from './controller';
+import { sfx } from '../audio';
+import './duel.css';
+
+export type AnimSpeed = 'normal' | 'fast' | 'off';
+
+const PHASE_LABEL: Record<number, string> = {
+  [PHASE.DRAW]: '드로우',
+  [PHASE.STANDBY]: '스탠바이',
+  [PHASE.MAIN1]: '메인 1',
+  [PHASE.BATTLE_START]: '배틀',
+  [PHASE.BATTLE_STEP]: '배틀',
+  [PHASE.DAMAGE]: '배틀',
+  [PHASE.DAMAGE_CAL]: '배틀',
+  [PHASE.BATTLE]: '배틀',
+  [PHASE.MAIN2]: '메인 2',
+  [PHASE.END]: '엔드',
+};
+const LOC_LABEL: Record<number, string> = {
+  [LOC.DECK]: '덱',
+  [LOC.HAND]: '패',
+  [LOC.MZONE]: '몬스터 존',
+  [LOC.SZONE]: '마법·함정 존',
+  [LOC.GRAVE]: '묘지',
+  [LOC.REMOVED]: '제외',
+  [LOC.EXTRA]: '엑스트라 덱',
+  [LOC.OVERLAY]: '엑시즈 소재',
+  [LOC.FZONE]: '필드 존',
+  [LOC.PZONE]: '펜듈럼 존',
+};
+const ACT_LABEL: Record<string, string> = {
+  summon: '일반 소환',
+  spsummon: '특수 소환',
+  repos: '표시 형식 변경',
+  mset: '세트',
+  sset: '세트',
+  activate: '발동',
+  attack: '공격',
+};
+const FIELD_LOC = LOC.MZONE | LOC.SZONE | LOC.FZONE | LOC.PZONE;
+
+const isFaceDown = (pos: number) => (pos & (POS.FACEDOWN_ATTACK | POS.FACEDOWN_DEFENSE)) !== 0;
+const isDefense = (pos: number) => (pos & (POS.FACEUP_DEFENSE | POS.FACEDOWN_DEFENSE)) !== 0;
+/** 엔진의 위치 표기(펜듈럼 존, 필드 존)를 화면의 칸 번호로 맞춘 키 */
+const refKey = (r: CardRef) => {
+  const l = r.l & LOC.OVERLAY ? 'o' : r.l === LOC.FZONE || r.l === LOC.PZONE ? LOC.SZONE : r.l;
+  const s = r.l === LOC.FZONE ? 5 : r.l === LOC.PZONE ? (r.s === 0 ? 0 : 4) : r.s;
+  return `${r.c}:${l}:${s}${r.o !== undefined ? `:${r.o}` : ''}`;
+};
+const onField = (r: CardRef) => !(r.l & LOC.OVERLAY) && (r.l & FIELD_LOC) !== 0;
+const cardOf = (code: number): Card | undefined => (code ? CARDS_BY_ID.get(code) : undefined);
+const nameOf = (code: number) => cardOf(code)?.name ?? (code ? `카드 ${code}` : '뒷면 카드');
+
+type MenuAction = { label: string; answer: Answer };
+type ChainLink = { code: number; seat: Seat; desc: string; ref: CardRef };
+type Fx =
+  /** 체인 2 이상이 쌓일 때: 지금까지의 체인을 가운데에 나란히 */
+  | { k: 'chain'; links: ChainLink[] }
+  /** 체인 처리: n번 링크가 처리되는 중 */
+  | { k: 'resolve'; links: ChainLink[]; n: number; negated?: boolean }
+  /** 엑스트라 덱에서 소환 */
+  | { k: 'xsummon'; code: number; seat: Seat }
+  /** 펜듈럼 소환: 양쪽 스케일과 이번에 나온 몬스터들 */
+  | { k: 'psummon'; seat: Seat; codes: number[]; scales: ({ code: number; scale: number } | null)[] }
+  /** 테마 에이스 몬스터 등장 (라이브 일러스트) */
+  | { k: 'boss'; code: number; seat: Seat; how: string }
+  | { k: 'turn'; turn: number; mine: boolean }
+  | { k: 'negated'; n: number };
+
+const SPEED: Record<AnimSpeed, number> = { normal: 1, fast: 0.45, off: 0 };
+const FX_MS: Record<Fx['k'], number> = { chain: 1300, resolve: 750, xsummon: 1500, psummon: 2900, boss: 4200, turn: 1200, negated: 900 };
+/** 소환 방법 이름 (에이스 등장 연출의 작은 글씨) */
+const summonWord = (c: Card | undefined, how: string) => {
+  if (how === 'pendulum') return '펜듈럼 소환';
+  if (how === 'normal') return '일반 소환';
+  if (how === 'flip') return '반전 소환';
+  const t = c?.types ?? [];
+  if (t.includes('ritual')) return '의식 소환';
+  if (t.includes('fusion')) return '융합 소환';
+  if (t.includes('synchro')) return '싱크로 소환';
+  if (t.includes('xyz')) return '엑시즈 소환';
+  if (t.includes('link')) return '링크 소환';
+  return '특수 소환';
+};
+const isExtraType = (c?: Card) => !!c && c.types.some((t) => t === 'fusion' || t === 'synchro' || t === 'xyz' || t === 'link');
+
+/* ───────────── 카드 한 장 ───────────── */
+/** 필드 몬스터의 공격력/수비력 판과 레벨·랭크·링크 배지. 카드가 수비 표시로 누워도 글자는 바로 선다. */
+function StatPlate({ view }: { view: CardView }) {
+  const card = cardOf(view.code);
+  if (!card || isFaceDown(view.pos) || !card.types.includes('monster')) return null;
+  const isLink = card.types.includes('link');
+  const def = !isLink && isDefense(view.pos);
+  const tone = (v?: number, b?: number) => (v === undefined || b === undefined || v === b ? '' : v > b ? ' up' : ' dn');
+  const badge = view.link
+    ? { cls: 'lk', txt: `LINK-${view.link}` }
+    : view.rank
+      ? { cls: 'rk', txt: `${view.rank}` }
+      : view.level
+        ? { cls: 'lv', txt: `${view.level}` }
+        : null;
+  return (
+    <>
+      {badge && (
+        <span className={`zbadge ${badge.cls}`} title={badge.cls === 'lk' ? '링크' : badge.cls === 'rk' ? '랭크' : '레벨'}>
+          {badge.cls !== 'lk' && <i aria-hidden="true">★</i>}
+          {badge.txt}
+        </span>
+      )}
+      {view.overlays?.length ? <span className="zov" title={`엑시즈 소재 ${view.overlays.length}장`}>{view.overlays.length}</span> : null}
+      <span className="zplate">
+        <b className={`${def ? 'off' : 'on'}${tone(view.atk, view.baseAtk)}`}>{view.atk ?? '?'}</b>
+        {!isLink && (
+          <>
+            <i>/</i>
+            <b className={`${def ? 'on' : 'off'}${tone(view.def, view.baseDef)}`}>{view.def ?? '?'}</b>
+          </>
+        )}
+      </span>
+    </>
+  );
+}
+
+/* ───────────── 소환 소재 고르기 ───────────── */
+type MatKind = 'L' | 'X' | 'S' | 'F' | 'M';
+function matKindOf(hint: string | null | undefined): MatKind | null {
+  if (!hint) return null;
+  if (hint.includes('링크 소재')) return 'L';
+  if (hint.includes('엑시즈 소재를 선택')) return 'X';
+  if (hint.includes('싱크로 소재')) return 'S';
+  if (hint.includes('융합 소재')) return 'F';
+  if (hint.includes('소재로 할')) return 'M';
+  return null;
+}
+const MAT_TITLE: Record<MatKind, string> = {
+  L: '링크 소재로 할 카드를 지정하세요',
+  X: '엑시즈 소재로 할 카드를 지정하세요',
+  S: '싱크로 소재로 할 카드를 지정하세요',
+  F: '융합 소재로 할 카드를 지정하세요',
+  M: '소재로 할 카드를 지정하세요',
+};
+/** 위쪽 띠: 무엇을 고르는지 + 고른 수만큼 켜지는 표식 */
+function MatBanner({ kind, prompt, picks }: { kind: MatKind; prompt: Extract<Prompt, { kind: 'select' | 'unselect' }>; picks: number }) {
+  let filled: number;
+  let total: number;
+  if (prompt.kind === 'select') {
+    filled = picks;
+    total = Math.min(8, Math.max(prompt.min, picks + (picks < prompt.max ? 1 : 0)));
+  } else {
+    filled = prompt.unselect.length;
+    total = filled + (prompt.canFinish ? 0 : 1);
+  }
+  const mark = kind === 'M' ? '✦' : kind;
+  return (
+    <div className={`mat-banner mat-${kind}`} role="status">
+      <span className="mb-title">{MAT_TITLE[kind]}</span>
+      <span className="mb-marks">
+        {Array.from({ length: Math.max(1, total) }, (_, i) => (
+          <span key={i} className={`mb-mark${i < filled ? ' on' : ''}${i === filled - 1 ? ' new' : ''}`}>
+            {mark}
+          </span>
+        ))}
+      </span>
+    </div>
+  );
+}
+
+function Piece({
+  view,
+  onClick,
+  onHover,
+  glow,
+  selected,
+  chainNo,
+  size = 'md',
+  dataRef,
+  flash,
+}: {
+  view: CardView | null;
+  onClick?: () => void;
+  onHover?: () => void;
+  glow?: 'act' | 'chain' | 'pick' | null;
+  selected?: boolean;
+  chainNo?: number;
+  size?: 'sm' | 'md' | 'lg' | 'hand';
+  dataRef?: string;
+  flash?: boolean;
+}) {
+  if (!view) return null;
+  const card = cardOf(view.code);
+  const down = !card || isFaceDown(view.pos);
+  const kind = card ? frameKind(card) : 'effect';
+  const pend = card?.types.includes('pendulum');
+  const isLink = card?.types.includes('link');
+  const stars = view.link ? `LINK ${view.link}` : view.rank ? `R${view.rank}` : view.level ? `★${view.level}` : '';
+  const showDef = !isLink && isDefense(view.pos);
+  const stat = view.atk === undefined && view.def === undefined ? null : showDef ? view.def : view.atk;
+  const base = showDef ? view.baseDef : view.baseAtk;
+  const statCls = stat !== undefined && stat !== null && base !== undefined && stat !== base ? (stat > base ? ' up' : ' dn') : '';
+  const art = card?.imagePath;
+  return (
+    <button
+      type="button"
+      data-ref={dataRef}
+      className={[
+        'pc',
+        `pc-${size}`,
+        `fk-${kind}`,
+        pend ? 'pend' : '',
+        !card ? 'back' : down ? 'down' : '',
+        isDefense(view.pos) ? 'def' : '',
+        glow ? `glow-${glow}` : '',
+        selected ? 'sel' : '',
+        view.disabled ? 'negated' : '',
+        onClick ? '' : 'static',
+        flash ? 'flash' : '',
+      ].join(' ')}
+      onClick={onClick}
+      onMouseEnter={onHover}
+      onFocus={onHover}
+      aria-label={card ? `${card.name}${down ? ' (뒷면)' : ''}${view.disabled ? ' (무효)' : ''}` : '뒷면 카드'}
+    >
+      {view.nameAs && !down && <span className="pc-alias">{nameOf(view.nameAs)}</span>}
+      {art && !down ? (
+        <span className="pc-face pc-fullart" style={{ backgroundImage: `url(${art})` }}>
+          {stat !== null && stat !== undefined && (statCls || size === 'md') && <span className={`pc-stat pill${statCls}`}>{stat}</span>}
+          {view.overlays?.length ? <span className="pc-ov">{view.overlays.length}</span> : null}
+        </span>
+      ) : (
+      <span className="pc-face">
+        {card ? (
+          <>
+            <span className="pc-art" style={art ? { backgroundImage: `url(${art})` } : undefined}>
+              {!art && <span className="pc-theme">{card.theme}</span>}
+            </span>
+            <span className="pc-name">{card.name}</span>
+            {stars && <span className="pc-star">{stars}</span>}
+            {isLink && card.linkMarkers && size !== 'sm' && (
+              <span className="pc-link">
+                <LinkMarkers markers={card.linkMarkers} size="sm" />
+              </span>
+            )}
+            {view.scaleL !== undefined && <span className="pc-scale">{view.scaleL}</span>}
+            {card.types.includes('monster') && (
+              <span className="pc-stat">
+                <b className={showDef ? 'off' : `on${statCls && !showDef ? statCls : ''}`}>{view.atk ?? card.atk ?? '?'}</b>
+                {!isLink && (
+                  <>
+                    <i>/</i>
+                    <b className={showDef ? `on${statCls}` : 'off'}>{view.def ?? card.def ?? '?'}</b>
+                  </>
+                )}
+              </span>
+            )}
+            {view.overlays?.length ? <span className="pc-ov">{view.overlays.length}</span> : null}
+            {down && <span className="pc-downmark">뒷면</span>}
+          </>
+        ) : null}
+      </span>
+      )}
+      {view.disabled && (
+        <span className="pc-neg" aria-hidden="true">
+          <svg viewBox="0 0 24 24">
+            <circle cx="12" cy="12" r="9" />
+            <line x1="5.6" y1="5.6" x2="18.4" y2="18.4" />
+          </svg>
+        </span>
+      )}
+      {chainNo ? <span className="pc-chain">{chainNo}</span> : null}
+    </button>
+  );
+}
+
+/* ───────────── 듀얼 화면 ───────────── */
+export function DuelScreen({ ctl, onExit, anim = 'normal', autoPlace = false }: { ctl: DuelController; onExit: () => void; anim?: AnimSpeed; autoPlace?: boolean }) {
+  const s = useSyncExternalStore(ctl.subscribe, ctl.get);
+  const st = s.st;
+  const [detail, setDetail] = useState<number | null>(null);
+  /** 아래 행동 창: 고른 카드의 행동, 또는 엑스트라 덱에서 소환할 수 있는 몬스터 목록 */
+  const [dock, setDock] = useState<{ key: string; actions: MenuAction[]; code: number } | { tray: 'extra'; seat: Seat } | null>(null);
+  /** 오른쪽 세로 창: 묘지 / 제외 / 엑스트라 덱 */
+  const [panel, setPanel] = useState<{ seat: Seat; which: 'grave' | 'banished' | 'extra' } | null>(null);
+  const [flashKeys, setFlashKeys] = useState<string[]>([]);
+  const chainLinks = useRef<ChainLink[]>([]);
+  const [picks, setPicks] = useState<number[]>([]);
+  const [zonePicks, setZonePicks] = useState<CardRef[]>([]);
+  const [reveal, setReveal] = useState<Extract<DuelEvent, { t: 'reveal' }> | null>(null);
+  const [fx, setFx] = useState<Fx | null>(null);
+  const [floats, setFloats] = useState<{ id: number; seat: Seat; text: string; kind: 'dmg' | 'heal' }[]>([]);
+  /** 공격 모션: 공격하는 카드가 직접 날아가 부딪힌다 */
+  const [lunge, setLunge] = useState<{ id: number; key: string; code: number; x1: number; y1: number; x2: number; y2: number; w: number; def: boolean } | null>(null);
+  const [phaseOpen, setPhaseOpen] = useState(false);
+  const [logOpen, setLogOpen] = useState(false);
+  // 휴대폰: 카드 정보·기록 창을 열고 닫는다
+  const [infoOpen, setInfoOpen] = useState(false);
+  const [now, setNow] = useState(Date.now());
+  const arenaRef = useRef<HTMLDivElement>(null);
+  const queue = useRef<Fx[]>([]);
+  const playing = useRef(false);
+  const seenSt = useRef<unknown>(null);
+  const logRef = useRef<HTMLOListElement>(null);
+  const prompt = st?.prompt ?? null;
+  const speed = SPEED[anim];
+
+  useEffect(() => {
+    setPicks([]);
+    setZonePicks([]);
+    setDock(null);
+    setPhaseOpen(false);
+  }, [prompt?.id]);
+
+  // 연출 큐: 한 번에 하나씩 보여 준다
+  const fxTimer = useRef<number>(0);
+  const playNext = useCallback(() => {
+    window.clearTimeout(fxTimer.current);
+    const next = queue.current.shift();
+    if (!next) {
+      playing.current = false;
+      setFx(null);
+      return;
+    }
+    playing.current = true;
+    setFx(next);
+    fxTimer.current = window.setTimeout(playNext, FX_MS[next.k] * speed);
+  }, [speed]);
+  const bosses = useBosses();
+  useEffect(() => preloadBossArt(), []);
+
+  const me = s.seat;
+  useLayoutEffect(() => {
+    if (!st || seenSt.current === st) return;
+    seenSt.current = st;
+    const flash = (k: string) => {
+      setFlashKeys((f) => [...f, k]);
+      window.setTimeout(() => setFlashKeys((f) => f.filter((x) => x !== k)), 900);
+    };
+    const bossAfter: Fx[] = [];
+    for (const ev of st.events) {
+      // 효과음 (연출을 꺼도 소리는 난다)
+      if (ev.t === 'summon') {
+        if (bosses?.has(ev.code) && ev.how !== 'flip') sfx.boss();
+        else if (ev.how === 'pendulum' || (ev.how === 'special' && isExtraType(cardOf(ev.code)))) sfx.xsummon();
+        else sfx.summon();
+      } else if (ev.t === 'activate') ev.n >= 2 ? sfx.chain(ev.n) : sfx.activate();
+      else if (ev.t === 'solving') sfx.resolve();
+      else if (ev.t === 'negated') sfx.negate();
+      else if (ev.t === 'attack') sfx.attack();
+      else if (ev.t === 'damage') sfx.damage(ev.amount);
+      else if (ev.t === 'recover') sfx.heal();
+      else if (ev.t === 'turn') sfx.turn(ev.seat === me);
+      else if (ev.t === 'phase') sfx.phase();
+      if (ev.t === 'reveal') {
+        setReveal(ev);
+        const r = ev;
+        window.setTimeout(() => setReveal((x) => (x === r ? null : x)), 4000);
+      } else if (ev.t === 'damage' || ev.t === 'recover') {
+        const id = Math.random();
+        setFloats((f) => [...f, { id, seat: ev.seat, text: `${ev.t === 'damage' ? '−' : '+'}${ev.amount}`, kind: ev.t === 'damage' ? 'dmg' : 'heal' }]);
+        window.setTimeout(() => setFloats((f) => f.filter((x) => x.id !== id)), 1600);
+      } else if (ev.t === 'attack') {
+        const atk = st.view.players[ev.from.c].mzone[ev.from.s];
+        showLunge(ev.from, ev.to, atk?.code ?? 0, !!atk && isDefense(atk.pos));
+      }
+      if (ev.t === 'activate') {
+        // 발동한 카드는 언제나 필드에서 반짝인다. 체인 2부터는 체인이 쌓이는 연출
+        chainLinks.current = [...chainLinks.current.slice(0, ev.n - 1), { code: ev.code, seat: ev.seat, desc: ev.desc, ref: ev.ref }];
+        flash(refKey(ev.ref));
+        if (speed && ev.n >= 2) queue.current.push({ k: 'chain', links: chainLinks.current.slice() });
+      } else if (ev.t === 'negated') {
+        const links = chainLinks.current;
+        if (speed && links.length >= 2) queue.current.push({ k: 'resolve', links: links.slice(0, ev.n), n: ev.n, negated: true });
+        else if (speed) queue.current.push({ k: 'negated', n: ev.n });
+      } else if (ev.t === 'solving') {
+        const links = chainLinks.current;
+        const l = links[ev.n - 1];
+        if (l) flash(refKey(l.ref));
+        if (speed && links.length >= 2) queue.current.push({ k: 'resolve', links: links.slice(0, ev.n), n: ev.n });
+      } else if (ev.t === 'chainEnd') chainLinks.current = [];
+      if (!speed) continue;
+      if (ev.t === 'summon') {
+        const boss = bosses?.get(ev.code);
+        const how = summonWord(cardOf(ev.code), ev.how);
+        if (ev.how === 'pendulum') {
+          // 같은 펜듈럼 소환으로 나온 몬스터는 한 연출로 묶는다. 에이스는 그 뒤에 따로
+          const last = queue.current.at(-1);
+          if (last && last.k === 'psummon' && last.seat === ev.seat) last.codes.push(ev.code);
+          else {
+            const sz = st.view.players[ev.seat].szone;
+            const sc = (c: CardView | null) => (c && c.code && c.scaleL !== undefined ? { code: c.code, scale: c.scaleL } : null);
+            queue.current.push({ k: 'psummon', seat: ev.seat, codes: [ev.code], scales: [sc(sz[0]), sc(sz[4])] });
+          }
+          if (boss) bossAfter.push({ k: 'boss', code: ev.code, seat: ev.seat, how });
+        } else if (boss && ev.how !== 'flip') queue.current.push({ k: 'boss', code: ev.code, seat: ev.seat, how });
+        else if (ev.how === 'special' && isExtraType(cardOf(ev.code))) queue.current.push({ k: 'xsummon', code: ev.code, seat: ev.seat });
+      } else if (ev.t === 'turn') {
+        // 새 턴이 오면 밀린 연출은 버린다
+        queue.current = [{ k: 'turn', turn: ev.turn, mine: ev.seat === me }];
+      }
+    }
+    queue.current.push(...bossAfter);
+    if (queue.current.length > 12) queue.current = queue.current.slice(-12);
+    if (!playing.current && queue.current.length) playNext();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [st]);
+
+  // 승패 소리
+  const resultWinner = st?.result ? st.result.winner : undefined;
+  useEffect(() => {
+    if (resultWinner === undefined) return;
+    if (resultWinner === me || (s.mode === 'local' && resultWinner !== null)) sfx.win();
+    else sfx.lose();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [resultWinner]);
+
+  useEffect(() => {
+    logRef.current?.scrollTo({ top: logRef.current.scrollHeight });
+  }, [st?.log.length, logOpen]);
+  useEffect(() => {
+    if (!s.deadline) return;
+    const t = window.setInterval(() => setNow(Date.now()), 250);
+    return () => window.clearInterval(t);
+  }, [s.deadline]);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setDock(null);
+        setPanel(null);
+        setPhaseOpen(false);
+        setReveal(null);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+
+  function showLunge(from: CardRef, to: CardRef | null, code: number, def: boolean) {
+    window.requestAnimationFrame(() => {
+      const arena = arenaRef.current;
+      if (!arena) return;
+      const box = arena.getBoundingClientRect();
+      const fromKey = refKey(from);
+      const a = arena.querySelector(`[data-ref="${fromKey}"]`)?.getBoundingClientRect();
+      // 직접 공격은 상대 필드 가운데(상대 메인 몬스터 존 가운데 칸)를 향한다
+      const target = to ?? { c: (1 - from.c) as Seat, l: LOC.MZONE, s: 2 };
+      const b = arena.querySelector(`[data-ref="${refKey(target)}"]`)?.getBoundingClientRect();
+      if (!a || !b) return;
+      const id = Math.random();
+      setLunge({
+        id,
+        key: fromKey,
+        code,
+        def,
+        w: def ? a.height : a.width,
+        x1: a.left + a.width / 2 - box.left,
+        y1: a.top + a.height / 2 - box.top,
+        x2: b.left + b.width / 2 - box.left,
+        y2: b.top + b.height / 2 - box.top,
+      });
+      window.setTimeout(() => setLunge((x) => (x?.id === id ? null : x)), 900);
+    });
+  }
+
+  const send = (a: Answer) => {
+    if (!prompt) return;
+    setDock(null);
+    setPhaseOpen(false);
+    ctl.respond(a, prompt.id);
+  };
+
+  // 카드별로 지금 할 수 있는 행동
+  const actionsByKey = useMemo(() => {
+    const m = new Map<string, MenuAction[]>();
+    if (!prompt) return m;
+    const add = (pc: PromptCard, a: MenuAction) => {
+      const k = refKey(pc.ref);
+      m.set(k, [...(m.get(k) ?? []), a]);
+    };
+    if (prompt.kind === 'idle')
+      for (const a of prompt.actions) add(a.card, { label: a.act === 'activate' ? `발동${a.card.desc ? ` · ${a.card.desc}` : ''}` : a.act === 'spsummon' && a.card.ref.l & (LOC.SZONE | LOC.PZONE) ? '펜듈럼 소환' : ACT_LABEL[a.act], answer: { kind: 'idle', i: a.i } });
+    if (prompt.kind === 'battle')
+      for (const a of prompt.actions)
+        add(a.card, { label: a.act === 'attack' ? (a.direct ? '직접 공격' : '공격') : `발동${a.card.desc ? ` · ${a.card.desc}` : ''}`, answer: { kind: 'battle', i: a.i } });
+    if (prompt.kind === 'chain')
+      for (const o of prompt.options) add(o.card, { label: `발동${o.card.desc ? ` · ${o.card.desc}` : ''}`, answer: { kind: 'chain', i: o.i } });
+    const rank = (a: MenuAction) => (a.label.startsWith('발동') ? 0 : /소환|공격/.test(a.label) ? 1 : a.label === '세트' ? 2 : 3);
+    for (const [k, list] of m) m.set(k, [...list].sort((x, y) => rank(x) - rank(y)));
+    return m;
+  }, [prompt]);
+
+  // 설정에서 '자동'을 고른 경우에만 놓을 자리를 자동으로 정한다. 링크 마커나 엑스트라 몬스터 존 때문에 자리가 중요할 때는 항상 직접 고른다
+  useEffect(() => {
+    if (!autoPlace || !prompt || prompt.kind !== 'place' || prompt.disable || prompt.count !== 1 || s.cover) return;
+    const zs = prompt.zones;
+    const allST = zs.every((z) => z.c === prompt.player && z.l === LOC.SZONE && z.s < 5);
+    const allMain = zs.every((z) => z.c === prompt.player && z.l === LOC.MZONE && z.s < 5);
+    const hasLink = (st?.view.players ?? []).some((pl) => pl.mzone.some((c) => c && cardOf(c.code)?.types.includes('link')));
+    if (!(allST || (allMain && !hasLink))) return;
+    const order = [2, 1, 3, 0, 4];
+    const pick = order.map((i) => zs.find((z) => z.s === i)).find(Boolean) ?? zs[0];
+    const t = window.setTimeout(() => ctl.respond({ kind: 'place', zones: [pick] }, prompt.id), 60);
+    return () => window.clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [prompt?.id, s.cover]);
+
+  // 필드에서 바로 고르는 선택 (대상 지정 등)
+  const fieldPick = useMemo(() => {
+    if (!prompt) return null;
+    if (prompt.kind === 'select' && prompt.cards.length && prompt.cards.every((c) => onField(c.ref))) return { mode: 'select' as const, cards: prompt.cards };
+    if (prompt.kind === 'unselect' && [...prompt.select, ...prompt.unselect].every((c) => onField(c.ref)))
+      return { mode: 'unselect' as const, cards: [...prompt.select, ...prompt.unselect] };
+    return null;
+  }, [prompt]);
+
+  // 소환 소재 고르기면 소재 종류 (링크/엑시즈/싱크로/융합/기타)
+  const matKind = useMemo((): MatKind | null => {
+    if (!prompt || (prompt.kind !== 'select' && prompt.kind !== 'unselect')) return null;
+    return matKindOf(prompt.hint);
+  }, [prompt]);
+  const matCount = prompt?.kind === 'unselect' ? prompt.unselect.length : prompt?.kind === 'select' ? picks.length : 0;
+  const prevMat = useRef(0);
+  // 소재를 필드에서 고를 때는 열려 있던 묘지·엑스트라 덱 창을 닫아 필드를 보이게 한다
+  useEffect(() => {
+    if (matKind && fieldPick) setPanel(null);
+  }, [matKind, fieldPick]);
+  useEffect(() => {
+    if (matKind && matCount > prevMat.current) sfx.material(matCount);
+    prevMat.current = matCount;
+  }, [matKind, matCount]);
+
+  if (!st) return <div className="duel-loading">듀얼을 준비하는 중…</div>;
+  // 효과로 카드명이 바뀐 카드(예: BC ③으로 장착)를 보고 있으면 그 사실을 알린다
+  const aliased = detail ? st.view.players.flatMap((pl) => [...pl.mzone, ...pl.szone]).find((c) => c && c.code === detail && c.nameAs) : null;
+  const detailNote = aliased?.nameAs ? `지금은 카드명이 「${nameOf(aliased.nameAs)}」로 취급됩니다.` : null;
+
+  const opp = (1 - me) as Seat;
+  const v = st.view;
+  const P = v.players;
+  const myTurn = v.turnPlayer === me;
+  const remain = s.deadline ? Math.max(0, (s.deadline - now) / 1000) : null;
+  const chainNoByKey = new Map(v.chain.map((c, i) => [refKey(c.ref), i + 1]));
+
+  const pickIndexByKey = new Map<string, number>();
+  if (fieldPick) fieldPick.cards.forEach((c, i) => pickIndexByKey.set(refKey(c.ref), i));
+
+  const zoneSelectable = (r: CardRef) => prompt?.kind === 'place' && prompt.zones.some((z) => refKey(z) === refKey(r));
+  const zonePicked = (r: CardRef) => zonePicks.some((z) => refKey(z) === refKey(r));
+  const clickZone = (r: CardRef) => {
+    if (prompt?.kind !== 'place') return;
+    const z = prompt.zones.find((x) => refKey(x) === refKey(r));
+    if (!z) return;
+    const next = zonePicked(r) ? zonePicks.filter((x) => refKey(x) !== refKey(r)) : [...zonePicks, z];
+    if (next.length === prompt.count) send({ kind: 'place', zones: next });
+    else setZonePicks(next);
+  };
+
+  const clickCard = (ref: CardRef, code: number) => {
+    if (code) setDetail(code);
+    const k = refKey(ref);
+    if (fieldPick && pickIndexByKey.has(k)) {
+      const i = pickIndexByKey.get(k)!;
+      if (prompt?.kind === 'unselect') return send({ kind: 'unselect', i });
+      if (prompt?.kind === 'select') {
+        if (prompt.max === 1 && prompt.min === 1) return send({ kind: 'select', picks: [i] });
+        setPicks((p) => (p.includes(i) ? p.filter((x) => x !== i) : p.length < prompt.max ? [...p, i] : p));
+      }
+      return;
+    }
+    const acts = actionsByKey.get(k);
+    if (!acts?.length) return setDock(null);
+    setDock({ key: k, actions: acts, code });
+  };
+
+  const glowFor = (k: string): 'act' | 'chain' | 'pick' | null => {
+    if (fieldPick && pickIndexByKey.has(k)) return 'pick';
+    if (!actionsByKey.has(k)) return null;
+    return prompt?.kind === 'chain' ? 'chain' : 'act';
+  };
+
+  const zoneCell = (seat: Seat, l: number, sIdx: number, view: CardView | null, cls = '') => {
+    const ref: CardRef = { c: seat, l, s: sIdx };
+    const k = refKey(ref);
+    const selectable = zoneSelectable(ref);
+    const pi = pickIndexByKey.get(k);
+    const selected = pi !== undefined && (prompt?.kind === 'unselect' ? pi >= (prompt.select.length ?? 0) : picks.includes(pi));
+    return (
+      <div key={k} className={`zone ${cls}${selectable ? ' selectable' : ''}${zonePicked(ref) ? ' picked' : ''}${lunge?.key === k ? ' attacking' : ''}`} onClick={selectable ? () => clickZone(ref) : undefined} data-ref={view ? undefined : k}>
+        {view && (
+          <Piece
+            view={view}
+            dataRef={k}
+            glow={glowFor(k)}
+            selected={selected}
+            chainNo={chainNoByKey.get(k)}
+            flash={flashKeys.includes(k)}
+            onHover={() => view.code && setDetail(view.code)}
+            onClick={() => clickCard(ref, view.code)}
+          />
+        )}
+        {view && selected && matKind && (
+          <span className={`mat-fx mat-${matKind}`} aria-hidden="true">
+            <i className="mf-pillar" />
+            <i className="mf-orb" />
+            <i className="mf-ring" />
+          </span>
+        )}
+        {view && l === LOC.MZONE && <StatPlate view={view} />}
+        {view && l !== LOC.MZONE && view.scaleL !== undefined && !isFaceDown(view.pos) && (
+          <span className="zplate scale" title="펜듈럼 스케일">
+            <i>◀</i>
+            <b className="on">{view.scaleL}</b>
+            <i>▶</i>
+          </span>
+        )}
+      </div>
+    );
+  };
+
+  const pileBtn = (seat: Seat, which: 'grave' | 'banished' | 'extra', label: string, count: number, top?: CardView) => {
+    const l = which === 'grave' ? LOC.GRAVE : which === 'banished' ? LOC.REMOVED : LOC.EXTRA;
+    const has = [...actionsByKey.keys()].some((k) => k.startsWith(`${seat}:${l}:`));
+    const faceTop = top && top.code ? top : null;
+    return (
+      <button
+        key={which}
+        type="button"
+        aria-label={`${label} ${count}장`}
+        className={`pile pile-${which}${count ? '' : ' empty'}${has ? ` glow-${prompt?.kind === 'chain' || which === 'extra' ? 'chain' : 'act'}` : ''}${panel?.seat === seat && panel.which === which ? ' open' : ''}`}
+        onClick={() => {
+          setPanel({ seat, which });
+          if (which === 'extra' && has) setDock({ tray: 'extra', seat });
+        }}
+        onMouseEnter={() => faceTop && setDetail(faceTop.code)}
+      >
+        <span className="pile-slot">
+          {faceTop ? (
+            <Piece view={{ ...faceTop, pos: POS.FACEUP_ATTACK }} size="md" />
+          ) : count > 0 ? (
+            <span className="deck-stack" />
+          ) : (
+            <span className="pile-ghost">{label}</span>
+          )}
+        </span>
+        {count > 0 && (
+          <span className="pile-tag">
+            {label}
+            <b>{count}</b>
+          </span>
+        )}
+      </button>
+    );
+  };
+
+  /** 한쪽 필드. top=true는 상대 (마주 보게 뒤집어 놓음) */
+  const side = (seat: Seat, top: boolean) => {
+    const p = P[seat];
+    const order = top ? [4, 3, 2, 1, 0] : [0, 1, 2, 3, 4];
+    const mRow = (
+      <div className="row" key="m">
+        {order.map((i) => zoneCell(seat, LOC.MZONE, i, p.mzone[i], 'mz'))}
+      </div>
+    );
+    const sRow = (
+      <div className="row" key="s">
+        {order.map((i) => zoneCell(seat, LOC.SZONE, i, p.szone[i], i === 0 || i === 4 ? 'sz pz' : 'sz'))}
+      </div>
+    );
+    const fz = zoneCell(seat, LOC.SZONE, 5, p.szone[5], 'fz');
+    const ex = pileBtn(seat, 'extra', '엑스트라 덱', p.extraCount, p.extra.find((c) => c.code && !isFaceDown(c.pos)));
+    const left = <div className="side-col">{top ? [ex, fz] : [fz, ex]}</div>;
+    const ban = pileBtn(seat, 'banished', '제외', p.banished.length, p.banished.at(-1));
+    const gy = pileBtn(seat, 'grave', '묘지', p.grave.length, p.grave.at(-1));
+    const deck = (
+      <div className={`pile pile-deck${p.deck ? '' : ' empty'}`} aria-label={`덱 ${p.deck}장`} key="deck">
+        <span className="pile-slot">{p.deck > 0 ? <span className="deck-stack" /> : <span className="pile-ghost">덱</span>}</span>
+        {p.deck > 0 && (
+          <span className="pile-tag">
+            덱<b>{p.deck}</b>
+          </span>
+        )}
+      </div>
+    );
+    const right = (
+      <div className="side-col">
+        {top ? [deck, gy, ban] : [ban, gy, deck]}
+      </div>
+    );
+    return (
+      <div className={`side ${top ? 'opp' : 'mine'}`}>
+        {top ? right : left}
+        <div className="side-mid">{top ? [sRow, mRow] : [mRow, sRow]}</div>
+        {top ? left : right}
+      </div>
+    );
+  };
+
+  // 엑스트라 몬스터 존: 왼쪽 칸 = 나의 5번 / 상대의 6번
+  // 엑스트라 몬스터 존: 메인 몬스터 존 2번·4번 칸과 같은 세로줄. 왼쪽 칸 = 나의 5번 / 상대의 6번
+  const exCell = (mine: number) => {
+    const theirs = mine === 5 ? 6 : 5;
+    const ov = P[opp].mzone[theirs];
+    if (ov) return zoneCell(opp, LOC.MZONE, theirs, ov, 'mz ex');
+    return zoneCell(me, LOC.MZONE, mine, P[me].mzone[mine], 'mz ex');
+  };
+  const emz = (
+    <div className="side emz-line">
+      <span className="emz-gap" />
+      <div className="row">
+        <span className="emz-gap" />
+        {exCell(5)}
+        <span className="emz-gap" />
+        {exCell(6)}
+        <span className="emz-gap" />
+      </div>
+      <span className="emz-gap" />
+    </div>
+  );
+
+  const plate = (seat: Seat) => {
+    const lp = P[seat].lp;
+    const mine = seat === me;
+    return (
+      <div className={`plate ${mine ? 'plate-me' : 'plate-opp'}${v.turnPlayer === seat ? ' active' : ''}`} data-lp={seat}>
+        <span className="plate-name">{s.names[seat]}</span>
+        <span className="plate-lp">
+          <small>LP</small>
+          {lp}
+        </span>
+        <span className="plate-bar" aria-hidden="true">
+          <span style={{ width: `${Math.max(0, Math.min(100, (lp / 8000) * 100))}%` }} />
+        </span>
+        {floats
+          .filter((f) => f.seat === seat)
+          .map((f) => (
+            <span key={f.id} className={`float ${f.kind}`}>
+              {f.text}
+            </span>
+          ))}
+      </div>
+    );
+  };
+
+  const canPhase = prompt?.kind === 'idle' || prompt?.kind === 'battle';
+  const ringTotal = prompt && (prompt.kind === 'idle' || prompt.kind === 'battle') ? 90 : 30;
+
+  return (
+    <div className={`duel${s.mode === 'replay' ? ' is-replay' : ''}${matKind && fieldPick ? ' mat-mode' : ''}`}>
+      {matKind && fieldPick && prompt && (prompt.kind === 'select' || prompt.kind === 'unselect') && <MatBanner kind={matKind} prompt={prompt} picks={picks.length} />}
+      <div className="m-bar" onClick={(e) => e.stopPropagation()}>
+        <button type="button" className="m-btn" onClick={() => setInfoOpen(true)}>
+          카드 정보
+        </button>
+        <button
+          type="button"
+          className="m-btn"
+          onClick={() => {
+            setLogOpen(true);
+            setInfoOpen(true);
+          }}
+        >
+          기록
+        </button>
+      </div>
+      {infoOpen && <div className="m-scrim" onClick={() => setInfoOpen(false)} aria-hidden="true" />}
+      <aside className={`duel-left${infoOpen ? ' open' : ''}`}>
+        <button type="button" className="m-close" onClick={() => setInfoOpen(false)} aria-label="닫기">
+          ✕
+        </button>
+        <div className="detail-wrap">
+          <CardDetail card={detail ? (cardOf(detail) ?? null) : null} note={detailNote} />
+        </div>
+        <div className="left-foot">
+          <button type="button" className="ghost" onClick={() => setLogOpen((x) => !x)} aria-expanded={logOpen}>
+            {logOpen ? '기록 닫기' : '듀얼 기록'}
+          </button>
+          {s.mode !== 'replay' && (
+          <button
+            type="button"
+            className="ghost danger"
+            disabled={!!st.result}
+            onClick={() => {
+              if (window.confirm('항복하시겠습니까?')) ctl.surrender();
+            }}
+          >
+            항복
+          </button>
+          )}
+        </div>
+        {logOpen && (
+          <ol className="duel-log" ref={logRef} aria-label="듀얼 기록">
+            {st.log.map((l, i) => (
+              <li key={i} className={`log-${l.kind ?? 'info'}`}>
+                {l.text}
+              </li>
+            ))}
+          </ol>
+        )}
+      </aside>
+
+      <div className="arena" ref={arenaRef} onClick={() => setPhaseOpen(false)}>
+        <div className="opp-hand" aria-label={`상대 패 ${P[opp].hand.length}장`}>
+          {P[opp].hand.map((c, i) => (
+            <div key={i} className="opp-slot" style={{ ['--i' as string]: i - (P[opp].hand.length - 1) / 2 }}>
+              <Piece view={c} size="hand" onHover={() => c.code && setDetail(c.code)} />
+            </div>
+          ))}
+        </div>
+        {plate(opp)}
+
+        <div className="board-wrap">
+          <div className={`board${myTurn ? ' my-turn' : ''}`}>
+            {side(opp, true)}
+            {emz}
+            {side(me, false)}
+          </div>
+        </div>
+
+        {plate(me)}
+
+        <div className="my-hand" aria-label="내 패" style={{ ['--n' as string]: P[me].hand.length }}>
+          {P[me].hand.map((c, i) => {
+            const ref: CardRef = { c: me, l: LOC.HAND, s: i };
+            const k = refKey(ref);
+            const mid = (P[me].hand.length - 1) / 2;
+            return (
+              <div key={i} className="hand-slot" style={{ ['--i' as string]: i - mid }}>
+                <Piece view={c} size="hand" dataRef={k} glow={glowFor(k)} selected={dock !== null && 'key' in dock && dock.key === k} flash={flashKeys.includes(k)} onHover={() => c.code && setDetail(c.code)} onClick={() => clickCard(ref, c.code)} />
+              </div>
+            );
+          })}
+        </div>
+
+        {/* 페이즈 버튼 + 남은 시간 */}
+        <div className="phase-dock" onClick={(e) => e.stopPropagation()}>
+          {phaseOpen && canPhase && (
+            <div className="phase-menu" role="menu">
+              {prompt.kind === 'idle' && (
+                <>
+                  <button type="button" role="menuitem" disabled={!prompt.canBattle} onClick={() => send({ kind: 'idle', phase: 'battle' })}>
+                    배틀 페이즈
+                  </button>
+                  <button type="button" role="menuitem" disabled={!prompt.canEnd} onClick={() => send({ kind: 'idle', phase: 'end' })}>
+                    엔드 페이즈 (턴 종료)
+                  </button>
+                </>
+              )}
+              {prompt.kind === 'battle' && (
+                <>
+                  <button type="button" role="menuitem" disabled={!prompt.canM2} onClick={() => send({ kind: 'battle', phase: 'main2' })}>
+                    메인 페이즈 2
+                  </button>
+                  <button type="button" role="menuitem" disabled={!prompt.canEnd} onClick={() => send({ kind: 'battle', phase: 'end' })}>
+                    엔드 페이즈 (턴 종료)
+                  </button>
+                </>
+              )}
+            </div>
+          )}
+          <button
+            type="button"
+            className={`phase-btn${myTurn ? ' mine' : ' theirs'}${canPhase ? ' live' : ''}`}
+            onClick={() => canPhase && setPhaseOpen((x) => !x)}
+            aria-haspopup="menu"
+            aria-expanded={phaseOpen}
+            aria-label={`${v.turn}턴 ${myTurn ? '나의 턴' : '상대 턴'} ${PHASE_LABEL[v.phase] ?? ''}${canPhase ? ', 눌러서 페이즈 이동' : ''}`}
+          >
+            {remain !== null && (
+              <svg className="ring" viewBox="0 0 100 100" aria-hidden="true">
+                <circle cx="50" cy="50" r="46" />
+                <circle cx="50" cy="50" r="46" className={remain <= 10 ? 'low' : ''} style={{ strokeDashoffset: 289 * (1 - Math.min(1, remain / ringTotal)) }} />
+              </svg>
+            )}
+            <span className="pb-turn">{v.turn}턴</span>
+            <span className="pb-phase">{PHASE_LABEL[v.phase] ?? ''}</span>
+            {remain !== null && <span className="pb-time">{Math.ceil(remain)}</span>}
+          </button>
+        </div>
+
+        {v.chain.length > 0 && (
+          <ol className="chain-rail" aria-label="체인">
+            {v.chain.map((c, i) => (
+              <li key={i} className={c.controller === me ? 'mine' : 'theirs'} onMouseEnter={() => setDetail(c.code)}>
+                <span className="cr-no">{i + 1}</span>
+                <span className="cr-text">
+                  <b>{nameOf(c.code)}</b>
+                  {c.desc && c.desc !== '효과' && <small>{c.desc}</small>}
+                </span>
+              </li>
+            ))}
+          </ol>
+        )}
+
+        {lunge && (
+          <div
+            key={lunge.id}
+            className="lunge"
+            aria-hidden="true"
+            style={{
+              left: lunge.x1,
+              top: lunge.y1,
+              ['--dx' as string]: `${(lunge.x2 - lunge.x1) * 0.82}px`,
+              ['--dy' as string]: `${(lunge.y2 - lunge.y1) * 0.82}px`,
+              ['--lw' as string]: `${lunge.w}px`,
+            }}
+          >
+            <Piece view={{ code: lunge.code, pos: POS.FACEUP_ATTACK }} size="md" />
+            <span className="impact" style={{ left: `calc(var(--dx) / 0.82)`, top: `calc(var(--dy) / 0.82)` }} />
+          </div>
+        )}
+
+        <FxLayer fx={fx} me={me} speed={speed} bosses={bosses} onSkip={playNext} />
+
+        {!(dock && !fieldPick) && <PromptBar
+          prompt={prompt}
+          fieldPick={!!fieldPick}
+          picks={picks}
+          waiting={st.waitingFor !== null && !st.result}
+          status={s.status ?? s.notice ?? null}
+          error={s.error ?? null}
+          send={send}
+          onInspect={setDetail}
+          zonePicks={zonePicks.length}
+        />}
+
+        {reveal && (
+          <div className="reveal-toast" role="status">
+            <div className="rt-head">
+              <b>{reveal.title}</b>
+              <button type="button" onClick={() => setReveal(null)} aria-label="닫기">
+                닫기
+              </button>
+            </div>
+            <div className="rt-cards">
+              {reveal.codes.map((c, i) => (
+                <div key={i} className="rt-card" onMouseEnter={() => setDetail(c)}>
+                  <Piece view={{ code: c, pos: POS.FACEUP_ATTACK }} size="md" />
+                  <span>{nameOf(c)}</span>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+      </div>
+
+      {prompt && !fieldPick && !(fx && (fx.k === 'chain' || fx.k === 'resolve' || fx.k === 'negated' || fx.k === 'xsummon' || fx.k === 'psummon' || fx.k === 'boss')) && <PromptDialog prompt={prompt} picks={picks} setPicks={setPicks} send={send} onInspect={setDetail} />}
+
+      {panel && (
+        <SidePanel
+          title={`${panel.seat === me ? '나의' : '상대의'} ${panel.which === 'grave' ? '묘지' : panel.which === 'banished' ? '제외' : '엑스트라 덱'}`}
+          cards={P[panel.seat][panel.which]}
+          loc={panel.which === 'grave' ? LOC.GRAVE : panel.which === 'banished' ? LOC.REMOVED : LOC.EXTRA}
+          seat={panel.seat}
+          actionsByKey={actionsByKey}
+          selectedKey={dock && 'key' in dock ? dock.key : null}
+          gold={prompt?.kind === 'chain' || panel.which === 'extra'}
+          onPick={(key, code) => {
+            setDetail(code);
+            const acts = actionsByKey.get(key);
+            if (acts?.length) setDock({ key, actions: acts, code });
+          }}
+          onInspect={setDetail}
+          onClose={() => setPanel(null)}
+        />
+      )}
+
+      {dock && !fieldPick && (prompt?.kind === 'idle' || prompt?.kind === 'battle' || prompt?.kind === 'chain') && (
+        <BottomDock
+          dock={dock}
+          extraCards={'tray' in dock ? P[dock.seat].extra.map((c, i) => ({ c, key: refKey({ c: dock.seat, l: LOC.EXTRA, s: i }) })).filter((x) => actionsByKey.has(x.key)) : []}
+          onChoose={(key, code) => {
+            setDetail(code);
+            const acts = actionsByKey.get(key);
+            if (acts?.length) setDock({ key, actions: acts, code });
+          }}
+          onPick={send}
+          onInspect={setDetail}
+          onClose={() => setDock(null)}
+        />
+      )}
+
+      {s.cover && !st.result && (
+        <div className="cover">
+          <div className="cover-box">
+            <h2>{s.names[s.cover.nextSeat]} 차례입니다</h2>
+            <p>상대에게 화면이 보이지 않게 한 뒤 누르세요.</p>
+            <button type="button" className="btn primary big" onClick={() => ctl.uncover()} autoFocus>
+              {s.names[s.cover.nextSeat]} 화면 보기
+            </button>
+          </div>
+        </div>
+      )}
+
+      {st.result && (
+        <div className="cover result">
+          <div className="cover-box">
+            <h2 className={st.result.winner === me || s.mode === 'local' ? 'win' : 'lose'}>
+              {st.result.winner === null ? '무승부' : s.mode === 'online' ? (st.result.winner === me ? '승리' : '패배') : `${s.names[st.result.winner]} 승리`}
+            </h2>
+            <p>{st.result.text}</p>
+            {s.notice && <p className="muted">{s.notice}</p>}
+            <button type="button" className="btn primary big" onClick={onExit}>
+              로비로
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/* ───────────── 연출 ───────────── */
+function FxLayer({ fx, me, speed, bosses, onSkip }: { fx: Fx | null; me: Seat; speed: number; bosses: Map<number, Boss> | null; onSkip: () => void }) {
+  if (!fx) return null;
+  const boss = fx.k === 'boss' ? bosses?.get(fx.code) : undefined;
+  return (
+    <div key={fxKey(fx)} className={`fx-life fx-life-${fx.k}`} style={{ ['--dur' as string]: `${FX_MS[fx.k] * speed}ms` }}>
+      {fx.k === 'boss' && boss ? <BossCutIn fx={fx} boss={boss} me={me} onSkip={onSkip} /> : <FxBody fx={fx} me={me} />}
+    </div>
+  );
+}
+let fxSeq = 0;
+const fxKeys = new WeakMap<Fx, number>();
+const fxKey = (fx: Fx) => {
+  if (!fxKeys.has(fx)) fxKeys.set(fx, ++fxSeq);
+  return fxKeys.get(fx)!;
+};
+
+/** 에이스 몬스터 등장: 레터박스 + 라이브 일러스트 + 이름. 누르면 넘긴다 */
+function BossCutIn({ fx, boss, me, onSkip }: { fx: Extract<Fx, { k: 'boss' }>; boss: Boss; me: Seat; onSkip: () => void }) {
+  const card = cardOf(fx.code);
+  const stat = card?.types.includes('link') ? `ATK ${card.atk ?? '?'}` : `ATK ${card?.atk ?? '?'} / DEF ${card?.def ?? '?'}`;
+  const lv = card?.link ? `LINK-${card.link}` : card?.rank ? `랭크 ${card.rank}` : card?.level ? `레벨 ${card.level}` : '';
+  return (
+    <div className={`fx fx-boss ${fx.seat === me ? 'mine' : 'theirs'}`} style={{ ['--accent' as string]: boss.color }} onClick={onSkip} role="button" aria-label={`${nameOf(fx.code)} 등장 연출, 눌러서 넘기기`}>
+      <LiveArt boss={boss} camera />
+      <span className="boss-shade" aria-hidden="true" />
+      <span className="boss-flash" aria-hidden="true" />
+      <span className="boss-bar top" aria-hidden="true" />
+      <span className="boss-bar bottom" aria-hidden="true" />
+      <div className="boss-title">
+        <small>
+          {fx.seat === me ? '나' : '상대'} · {fx.how}
+        </small>
+        <b>{nameOf(fx.code)}</b>
+        <span className="boss-stat">
+          {lv && <em>{lv}</em>}
+          {stat}
+        </span>
+        {boss.line && <p>{boss.line}</p>}
+      </div>
+      <span className="boss-skip">눌러서 넘기기</span>
+    </div>
+  );
+}
+
+function FxBody({ fx, me }: { fx: Fx; me: Seat }) {
+  if (fx.k === 'psummon')
+    return (
+      <div className={`fx fx-psummon ${fx.seat === me ? 'mine' : 'theirs'}`}>
+        <span className="ps-sky" aria-hidden="true" />
+        {fx.scales.map((sc, i) =>
+          sc ? (
+            <div key={i} className={`ps-pillar ${i ? 'r' : 'l'}`}>
+              <span className="ps-beam" aria-hidden="true" />
+              <Piece view={{ code: sc.code, pos: POS.FACEUP_ATTACK }} size="lg" />
+              <b className="ps-scale">{sc.scale}</b>
+            </div>
+          ) : null,
+        )}
+        <svg className="ps-pend" viewBox="-110 -12 220 140" aria-hidden="true">
+          <path className="ps-arc" d="M -73.5 61.7 A 96 96 0 0 0 73.5 61.7" />
+          <g className="ps-swing">
+            <line x1="0" y1="0" x2="0" y2="86" />
+            <circle className="ps-pivot" cx="0" cy="0" r="4" />
+            <path className="ps-gem" d="M 0 82 L 10 96 L 0 114 L -10 96 Z" />
+          </g>
+        </svg>
+        <span className="ps-portal" aria-hidden="true" />
+        <div className="ps-cards">
+          {fx.codes.map((c, i) => (
+            <span key={i} className="ps-drop" style={{ ['--i' as string]: i }}>
+              <span className="ps-ray" aria-hidden="true" />
+              <Piece view={{ code: c, pos: POS.FACEUP_ATTACK }} size="lg" />
+            </span>
+          ))}
+        </div>
+      </div>
+    );
+  if (fx.k === 'chain' || fx.k === 'resolve') {
+    const newest = fx.k === 'chain' ? fx.links.length : fx.n;
+    return (
+      <div className={`fx fx-chain-stack ${fx.k}`}>
+        <div className="cs-title">{fx.k === 'chain' ? `체인 ${fx.links.length}` : fx.negated ? `체인 ${fx.n} 무효` : `체인 ${fx.n} 처리`}</div>
+        <div className="cs-row">
+          {fx.links.map((l, i) => (
+            <div key={i} className={`cs-link ${l.seat === me ? 'mine' : 'theirs'}${i + 1 === newest ? ' now' : ''}`}>
+              <Piece view={{ code: l.code, pos: POS.FACEUP_ATTACK }} size="lg" />
+              <span className="cs-no">{i + 1}</span>
+              {fx.k === 'resolve' && i + 1 === newest && fx.negated && (
+                <span className="cs-neg" aria-hidden="true">
+                  <svg viewBox="0 0 24 24">
+                    <circle cx="12" cy="12" r="9" />
+                    <line x1="5.6" y1="5.6" x2="18.4" y2="18.4" />
+                  </svg>
+                </span>
+              )}
+            </div>
+          ))}
+        </div>
+        {fx.links[newest - 1]?.desc && <div className="cs-desc">{fx.links[newest - 1].desc}</div>}
+      </div>
+    );
+  }
+  if (fx.k === 'xsummon' || fx.k === 'boss')
+    return (
+      <div className={`fx fx-xsummon ${fx.seat === me ? 'mine' : 'theirs'}`}>
+        <span className="xs-ring" aria-hidden="true" />
+        <Piece view={{ code: fx.code, pos: POS.FACEUP_ATTACK }} size="lg" />
+        <b>{nameOf(fx.code)}</b>
+      </div>
+    );
+  if (fx.k === 'turn')
+    return (
+      <div className={`fx fx-turn ${fx.mine ? 'mine' : 'theirs'}`}>
+        <small>{fx.turn}턴</small>
+        <b>{fx.mine ? '나의 턴' : '상대의 턴'}</b>
+      </div>
+    );
+  return (
+    <div className="fx fx-negated">
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <circle cx="12" cy="12" r="9" />
+        <line x1="5.6" y1="5.6" x2="18.4" y2="18.4" />
+      </svg>
+      <small>체인 {fx.n} 무효</small>
+    </div>
+  );
+}
+
+/* ───────────── 아래 행동 창 ───────────── */
+function BottomDock({
+  dock,
+  extraCards,
+  onChoose,
+  onPick,
+  onInspect,
+  onClose,
+}: {
+  dock: { key: string; actions: MenuAction[]; code: number } | { tray: 'extra'; seat: Seat };
+  extraCards: { c: CardView; key: string }[];
+  onChoose: (key: string, code: number) => void;
+  onPick: (a: Answer) => void;
+  onInspect: (code: number) => void;
+  onClose: () => void;
+}) {
+  if ('tray' in dock) {
+    // 같은 카드는 한 칸으로 묶고 장수를 붙인다
+    const groups: { c: CardView; key: string; n: number }[] = [];
+    for (const x of extraCards) {
+      const g = groups.find((y) => y.c.code === x.c.code);
+      if (g) g.n++;
+      else groups.push({ ...x, n: 1 });
+    }
+    return (
+      <div className="dock dock-extra" role="dialog" aria-label="엑스트라 덱에서 소환">
+        <div className="dock-head">
+          <div className="dock-title">
+            <b>엑스트라 덱</b>
+            <span>지금 소환할 수 있는 몬스터 {groups.length}종</span>
+          </div>
+          <button type="button" className="dock-x" onClick={onClose}>
+            닫기
+          </button>
+        </div>
+        <div className="dock-tray">
+          {groups.map(({ c, key, n }) => {
+            const card = cardOf(c.code);
+            const kind = summonWord(card, 'special').replace(' 소환', '');
+            const lv = card?.link ? `링크 ${card.link}` : card?.rank ? `랭크 ${card.rank}` : card?.level ? `레벨 ${card.level}` : '';
+            return (
+              <button key={key} type="button" className="xtray-card" onClick={() => onChoose(key, c.code)} onMouseEnter={() => onInspect(c.code)} onFocus={() => onInspect(c.code)}>
+                <span className="tray-art">
+                  <Piece view={{ ...c, pos: POS.FACEUP_ATTACK }} size="md" />
+                  {n > 1 && <span className="tray-n">×{n}</span>}
+                </span>
+                <span className="tray-name">{nameOf(c.code)}</span>
+                <span className="tray-meta">
+                  <span>{card?.link ? lv : `${kind} · ${lv}`}</span>
+                  <b>{card?.link ? `ATK ${card.atk ?? '?'}` : `${card?.atk ?? '?'} / ${card?.def ?? '?'}`}</b>
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+    );
+  }
+  return (
+    <div className="dock" role="dialog" aria-label={`${nameOf(dock.code)} 행동`}>
+      <div className="dock-body">
+        <div className="dock-card" onMouseEnter={() => onInspect(dock.code)}>
+          <Piece view={{ code: dock.code, pos: POS.FACEUP_ATTACK }} size="md" />
+        </div>
+        <div className="dock-main">
+          <b className="dock-name">{nameOf(dock.code)}</b>
+          <div className="dock-actions">
+            {dock.actions.map((a, i) => (
+              <button key={i} type="button" className="dock-btn" onClick={() => onPick(a.answer)} autoFocus={i === 0}>
+                {a.label}
+              </button>
+            ))}
+          </div>
+        </div>
+        <button type="button" className="dock-x" onClick={onClose}>
+          닫기
+        </button>
+      </div>
+    </div>
+  );
+}
+
+/* ───────────── 화면 아래 안내 띠 (필드를 가리지 않는 선택) ───────────── */
+function PromptBar({
+  prompt,
+  fieldPick,
+  picks,
+  waiting,
+  status,
+  error,
+  send,
+  onInspect,
+  zonePicks,
+}: {
+  prompt: Prompt | null;
+  fieldPick: boolean;
+  picks: number[];
+  waiting: boolean;
+  status: string | null;
+  error: string | null;
+  send: (a: Answer) => void;
+  onInspect: (code: number) => void;
+  zonePicks: number;
+}) {
+  let text: string | null = null;
+  let actions: React.ReactNode = null;
+  let extra: React.ReactNode = null;
+  let tone = '';
+  if (prompt?.kind === 'place') {
+    tone = 'tone-pick';
+    text = `${prompt.disable ? '사용할 수 없게 할 존을 누르세요' : '빛나는 칸 중 카드를 놓을 자리를 누르세요'}${prompt.count > 1 ? ` (${zonePicks}/${prompt.count})` : ''}`;
+  }
+  else if (prompt?.kind === 'chain') {
+    tone = 'tone-chain';
+    text = prompt.forced ? '처리할 효과를 고르세요' : '체인하시겠습니까? 금색으로 빛나는 카드를 누르면 발동합니다.';
+    const offField = prompt.options.filter((o) => !onField(o.card.ref) && o.card.ref.l !== LOC.HAND);
+    if (offField.length)
+      extra = (
+        <div className="bar-cards">
+          {offField.map((o) => (
+            <button key={o.i} type="button" className="bar-card" onClick={() => send({ kind: 'chain', i: o.i })} onMouseEnter={() => onInspect(o.card.code)}>
+              <Piece view={{ code: o.card.code, pos: POS.FACEUP_ATTACK }} size="sm" />
+              <span>
+                {nameOf(o.card.code)}
+                <small>
+                  {LOC_LABEL[o.card.ref.l & ~LOC.OVERLAY] ?? ''}
+                  {o.card.desc ? ` · ${o.card.desc}` : ''}
+                </small>
+              </span>
+            </button>
+          ))}
+        </div>
+      );
+    if (!prompt.forced)
+      actions = (
+        <button type="button" className="bar-btn" onClick={() => send({ kind: 'chain', i: null })} autoFocus>
+          체인하지 않음
+        </button>
+      );
+  } else if (prompt && fieldPick && prompt.kind === 'select') {
+    tone = 'tone-pick';
+    text = matKindOf(prompt.hint) ? (picks.length ? '고른 카드를 다시 누르면 뺍니다' : '빛나는 카드를 누르세요') : `${prompt.hint ?? '카드를 고르세요'} (${prompt.min === prompt.max ? prompt.min : `${prompt.min}~${prompt.max}`}장${prompt.max > 1 ? `, ${picks.length}장 고름${picks.length ? ' · 다시 누르면 뺍니다' : ''}` : ''})`;
+    const ok = picks.length >= prompt.min && picks.length <= prompt.max;
+    actions = (
+      <>
+        {prompt.cancel && (
+          <button type="button" className="bar-btn quiet" onClick={() => send({ kind: 'select', picks: null })}>
+            취소
+          </button>
+        )}
+        {!(prompt.max === 1 && prompt.min === 1) && (
+          <button type="button" className="bar-btn" disabled={!ok} onClick={() => send({ kind: 'select', picks })}>
+            결정
+          </button>
+        )}
+      </>
+    );
+  } else if (prompt && fieldPick && prompt.kind === 'unselect') {
+    tone = 'tone-pick';
+    text = matKindOf(prompt.hint) ? (prompt.unselect.length ? '고른 카드를 다시 누르면 뺍니다' : '빛나는 카드를 누르세요') : `${prompt.hint ?? '카드를 고르세요'} (${prompt.unselect.length}장 고름${prompt.unselect.length ? ', 고른 카드를 다시 누르면 뺍니다' : ''})`;
+    if (prompt.canFinish || prompt.canCancel)
+      actions = (
+        <button type="button" className="bar-btn" onClick={() => send({ kind: 'unselect', i: null })}>
+          {prompt.canFinish ? '결정' : '취소'}
+        </button>
+      );
+  } else if (waiting) text = '상대가 고르는 중…';
+  if (!text && !status && !error) return null;
+  return (
+    <div className={`prompt-bar ${tone}${prompt?.retry || error ? ' warn' : ''}`} role="status" aria-live="polite">
+      <div className="pb-row">
+        <span className="pb-text">
+          {status && <b>{status} </b>}
+          {prompt?.retry ? '그 선택은 할 수 없습니다. 다시 고르세요. ' : error ? `${error} ` : ''}
+          {text}
+        </span>
+        {actions && <span className="pb-actions">{actions}</span>}
+      </div>
+      {extra}
+    </div>
+  );
+}
+
+/* ───────────── 가운데 창 (필드 밖 카드 고르기, 예/아니오 등) ───────────── */
+function PromptDialog({ prompt, picks, setPicks, send, onInspect }: { prompt: Prompt; picks: number[]; setPicks: (p: number[]) => void; send: (a: Answer) => void; onInspect: (code: number) => void }) {
+  const cardBtn = (pc: PromptCard, i: number, selected: boolean, onClick: () => void, extra?: string) => (
+    <button key={i} type="button" className={`pick${selected ? ' on' : ''}`} onClick={onClick} onMouseEnter={() => pc.code && onInspect(pc.code)}>
+      <Piece view={{ code: pc.code, pos: pc.code === 0 && pc.pos ? pc.pos : POS.FACEUP_ATTACK }} size="md" />
+      <span className="pick-name">{nameOf(pc.code)}</span>
+      <span className="pick-loc">
+        {pc.ref.c === prompt.player ? '내' : '상대'} {LOC_LABEL[pc.ref.l & ~LOC.OVERLAY] ?? LOC_LABEL[pc.ref.l] ?? ''}
+        {extra ? ` · ${extra}` : ''}
+      </span>
+      {pc.desc && pc.desc !== '효과' && <span className="pick-desc">{pc.desc}</span>}
+    </button>
+  );
+  /** 카드가 있는 곳 (내 패, 내 필드, 상대 필드, 묘지 …) 별로 나눠 보여 준다 */
+  const whereOf = (pc: PromptCard) => {
+    const who = pc.ref.c === prompt.player ? '내' : '상대';
+    const l = pc.ref.l & ~LOC.OVERLAY;
+    if (pc.ref.l & LOC.OVERLAY) return `${who} 엑시즈 소재`;
+    if (l & (LOC.MZONE | LOC.SZONE | LOC.FZONE | LOC.PZONE)) return `${who} 필드`;
+    return `${who} ${LOC_LABEL[l] ?? ''}`;
+  };
+  const grouped = (cards: PromptCard[], render: (pc: PromptCard, i: number) => React.ReactNode) => {
+    const groups = new Map<string, number[]>();
+    cards.forEach((pc, i) => groups.set(whereOf(pc), [...(groups.get(whereOf(pc)) ?? []), i]));
+    if (groups.size <= 1) return <div className="picks">{cards.map((pc, i) => render(pc, i))}</div>;
+    return (
+      <div className="pick-groups">
+        {[...groups].map(([g, idx]) => (
+          <section key={g} className="pick-group">
+            <h3>{g}</h3>
+            <div className="picks">{idx.map((i) => render(cards[i], i))}</div>
+          </section>
+        ))}
+      </div>
+    );
+  };
+  const toggle = (i: number, max: number) => {
+    if (picks.includes(i)) setPicks(picks.filter((x) => x !== i));
+    else if (max === 1) setPicks([i]);
+    else if (picks.length < max) setPicks([...picks, i]);
+  };
+
+  let body: React.ReactNode = null;
+  let title = prompt.hint ?? '';
+  let small = false;
+  switch (prompt.kind) {
+    case 'idle':
+    case 'battle':
+    case 'place':
+    case 'chain':
+      return null;
+    case 'effectyn': {
+      small = true;
+      title = '효과 발동';
+      body = (
+        <>
+          <div className="yn-card" onMouseEnter={() => onInspect(prompt.card.code)}>
+            <Piece view={{ code: prompt.card.code, pos: POS.FACEUP_ATTACK }} size="md" />
+            <div>
+              <b>{nameOf(prompt.card.code)}</b>
+              {prompt.card.desc && prompt.card.desc !== '효과' && !prompt.card.desc.endsWith('?') && <p className="yn-desc">{prompt.card.desc}</p>}
+              <p>이 효과를 발동하시겠습니까?</p>
+            </div>
+          </div>
+          <div className="dialog-actions">
+            <button type="button" className="btn" onClick={() => send({ kind: 'effectyn', yes: false })}>
+              발동하지 않음
+            </button>
+            <button type="button" className="btn primary" onClick={() => send({ kind: 'effectyn', yes: true })} autoFocus>
+              발동
+            </button>
+          </div>
+        </>
+      );
+      break;
+    }
+    case 'yesno':
+      small = true;
+      title = prompt.desc;
+      body = (
+        <div className="dialog-actions">
+          <button type="button" className="btn" onClick={() => send({ kind: 'yesno', yes: false })}>
+            아니오
+          </button>
+          <button type="button" className="btn primary" onClick={() => send({ kind: 'yesno', yes: true })} autoFocus>
+            예
+          </button>
+        </div>
+      );
+      break;
+    case 'option':
+      small = true;
+      title = prompt.hint ?? '하나를 고르세요';
+      body = (
+        <div className="options">
+          {prompt.options.map((o) => (
+            <button key={o.i} type="button" className="btn opt" onClick={() => send({ kind: 'option', i: o.i })}>
+              {o.desc}
+            </button>
+          ))}
+        </div>
+      );
+      break;
+    case 'select': {
+      const ok = picks.length >= prompt.min && picks.length <= prompt.max;
+      const quick = prompt.min === 1 && prompt.max === 1;
+      title = `${prompt.hint ?? '카드를 고르세요'} (${prompt.min === prompt.max ? prompt.min : `${prompt.min}~${prompt.max}`}장)`;
+      body = (
+        <>
+          {grouped(prompt.cards, (c, i) => cardBtn(c, i, picks.includes(i), () => (quick ? send({ kind: 'select', picks: [i] }) : toggle(i, prompt.max))))}
+          <div className="dialog-actions">
+            {prompt.cancel && (
+              <button type="button" className="btn" onClick={() => send({ kind: 'select', picks: null })}>
+                취소
+              </button>
+            )}
+            {!quick && (
+              <button type="button" className="btn primary" disabled={!ok} onClick={() => send({ kind: 'select', picks })}>
+                결정 ({picks.length})
+              </button>
+            )}
+          </div>
+        </>
+      );
+      break;
+    }
+    case 'unselect': {
+      const chosen = prompt.unselect.length;
+      title = `${prompt.hint ?? '카드를 고르세요'} (${prompt.min === prompt.max ? prompt.min : `${prompt.min}~${prompt.max}`}장, ${chosen}장 고름)`;
+      body = (
+        <>
+          {grouped([...prompt.unselect, ...prompt.select], (c, i) =>
+            i < prompt.unselect.length
+              ? cardBtn(c, 1000 + i, true, () => send({ kind: 'unselect', i: prompt.select.length + i }))
+              : cardBtn(c, i, false, () => send({ kind: 'unselect', i: i - prompt.unselect.length })),
+          )}
+          <div className="dialog-actions">
+            <span className="muted">고른 카드를 다시 누르면 취소됩니다.</span>
+            {(prompt.canFinish || prompt.canCancel) && (
+              <button type="button" className={prompt.canFinish ? 'btn primary' : 'btn'} onClick={() => send({ kind: 'unselect', i: null })}>
+                {prompt.canFinish ? '결정' : '취소'}
+              </button>
+            )}
+          </div>
+        </>
+      );
+      break;
+    }
+    case 'sum': {
+      const total = picks.reduce((a, i) => a + (prompt.cards[i].value[0] ?? 0), 0) + prompt.must.reduce((a, c) => a + c.value[0], 0);
+      title = `${prompt.hint ?? '카드를 고르세요'} (합계 ${prompt.atLeast ? `${prompt.target} 이상` : prompt.target})`;
+      body = (
+        <>
+          <div className="picks">{prompt.cards.map((c, i) => cardBtn(c, i, picks.includes(i), () => toggle(i, 99), `값 ${c.value.join('/')}`))}</div>
+          <div className="dialog-actions">
+            <span className="muted">현재 합계 {total}</span>
+            <button type="button" className="btn primary" onClick={() => send({ kind: 'sum', picks })}>
+              결정
+            </button>
+          </div>
+        </>
+      );
+      break;
+    }
+    case 'position': {
+      small = true;
+      const label: Record<number, string> = { 1: '앞면 공격 표시', 2: '뒷면 공격 표시', 4: '앞면 수비 표시', 8: '뒷면 수비 표시' };
+      title = `「${nameOf(prompt.code)}」 표시 형식`;
+      body = (
+        <div className="options pos-options">
+          {prompt.positions.map((p) => (
+            <button key={p} type="button" className="pos-opt" onClick={() => send({ kind: 'position', position: p })}>
+              <Piece view={{ code: p & (POS.FACEDOWN_ATTACK | POS.FACEDOWN_DEFENSE) ? 0 : prompt.code, pos: p }} size="md" />
+              <span>{label[p]}</span>
+            </button>
+          ))}
+        </div>
+      );
+      break;
+    }
+    case 'number':
+      small = true;
+      title = prompt.hint ?? '숫자를 고르세요';
+      body = (
+        <div className="options">
+          {prompt.options.map((n, i) => (
+            <button key={i} type="button" className="btn opt" onClick={() => send({ kind: 'number', i })}>
+              {n}
+            </button>
+          ))}
+        </div>
+      );
+      break;
+  }
+  return (
+    <div className="dialog-wrap">
+      <div className={`dialog${small ? ' small' : ''}`} role="dialog" aria-label={title}>
+        <h2>{title}</h2>
+        {prompt.retry && <p className="error">그 선택은 할 수 없습니다. 다시 고르세요.</p>}
+        {body}
+      </div>
+    </div>
+  );
+}
+
+function SidePanel({
+  title,
+  cards,
+  loc,
+  seat,
+  actionsByKey,
+  selectedKey,
+  gold,
+  onPick,
+  onInspect,
+  onClose,
+}: {
+  title: string;
+  cards: CardView[];
+  loc: number;
+  seat: Seat;
+  actionsByKey: Map<string, MenuAction[]>;
+  selectedKey: string | null;
+  gold: boolean;
+  onPick: (key: string, code: number) => void;
+  onInspect: (code: number) => void;
+  onClose: () => void;
+}) {
+  return (
+    <aside className="side-panel" role="dialog" aria-label={title}>
+      <div className="sp-head">
+        <b>
+          {title} <small>{cards.length}장</small>
+        </b>
+        <button type="button" className="dock-x" onClick={onClose}>
+          닫기
+        </button>
+      </div>
+      {cards.length === 0 && <p className="sp-empty">카드가 없습니다.</p>}
+      <div className="sp-list">
+        {cards.map((c, i) => {
+          const key = refKey({ c: seat, l: loc, s: i });
+          const can = actionsByKey.has(key);
+          return (
+            <button
+              key={i}
+              type="button"
+              className={`sp-item${can ? (gold ? ' gold' : ' act') : ''}${selectedKey === key ? ' on' : ''}`}
+              onClick={() => (can ? onPick(key, c.code) : c.code && onInspect(c.code))}
+              onMouseEnter={() => c.code && onInspect(c.code)}
+            >
+              <Piece view={{ ...c, pos: c.code ? POS.FACEUP_ATTACK : c.pos }} size="md" />
+              <span>{nameOf(c.code)}</span>
+            </button>
+          );
+        })}
+      </div>
+    </aside>
+  );
+}
