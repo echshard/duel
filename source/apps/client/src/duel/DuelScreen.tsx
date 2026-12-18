@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { LOC, PHASE, POS, type Answer, type CardRef, type CardView, type DuelEvent, type Prompt, type PromptCard, type Seat } from '@core-duel/engine/protocol';
-import { type Card, frameKind } from '@core-duel/shared';
+import { type Card, compareCards, frameKind } from '@core-duel/shared';
 import { CARDS_BY_ID } from '../data';
 import { CardDetail } from '../components/CardDetail';
 import { LinkMarkers } from '../components/CardFrame';
 import { type Boss, LiveArt, preloadBossArt, useBosses } from '../components/LiveArt';
 import type { DuelController } from './controller';
 import { sfx } from '../audio';
+import { effectClause } from './effectText';
 import './duel.css';
 
 export type AnimSpeed = 'normal' | 'fast' | 'off';
@@ -63,6 +64,8 @@ type ChainLink = { code: number; seat: Seat; desc: string; ref: CardRef };
 type Fx =
   /** 체인 2 이상이 쌓일 때: 지금까지의 체인을 가운데에 나란히 */
   | { k: 'chain'; links: ChainLink[] }
+  /** 효과 발동 (체인 1 포함): 카드가 아래에서 올라와 무슨 효과인지 보여 준다 */
+  | { k: 'act'; link: ChainLink; n: number }
   /** 체인 처리: n번 링크가 처리되는 중 */
   | { k: 'resolve'; links: ChainLink[]; n: number; negated?: boolean }
   /** 엑스트라 덱에서 소환 */
@@ -75,7 +78,7 @@ type Fx =
   | { k: 'negated'; n: number };
 
 const SPEED: Record<AnimSpeed, number> = { normal: 1, fast: 0.45, off: 0 };
-const FX_MS: Record<Fx['k'], number> = { chain: 1300, resolve: 750, xsummon: 1500, psummon: 2900, boss: 4200, turn: 1200, negated: 900 };
+const FX_MS: Record<Fx['k'], number> = { act: 1700, chain: 1700, resolve: 750, xsummon: 1500, psummon: 2900, boss: 4200, turn: 1200, negated: 900 };
 /** 소환 방법 이름 (에이스 등장 연출의 작은 글씨) */
 const summonWord = (c: Card | undefined, how: string) => {
   if (how === 'pendulum') return '펜듈럼 소환';
@@ -372,7 +375,7 @@ export function DuelScreen({ ctl, onExit, anim = 'normal', autoPlace = false }: 
         // 발동한 카드는 언제나 필드에서 반짝인다. 체인 2부터는 체인이 쌓이는 연출
         chainLinks.current = [...chainLinks.current.slice(0, ev.n - 1), { code: ev.code, seat: ev.seat, desc: ev.desc, ref: ev.ref }];
         flash(refKey(ev.ref));
-        if (speed && ev.n >= 2) queue.current.push({ k: 'chain', links: chainLinks.current.slice() });
+        if (speed) queue.current.push(ev.n >= 2 ? { k: 'chain', links: chainLinks.current.slice() } : { k: 'act', link: chainLinks.current[0], n: 1 });
       } else if (ev.t === 'negated') {
         const links = chainLinks.current;
         if (speed && links.length >= 2) queue.current.push({ k: 'resolve', links: links.slice(0, ev.n), n: ev.n, negated: true });
@@ -890,6 +893,10 @@ export function DuelScreen({ ctl, onExit, anim = 'normal', autoPlace = false }: 
                 <span className="cr-text">
                   <b>{nameOf(c.code)}</b>
                   {c.desc && c.desc !== '효과' && <small>{c.desc}</small>}
+                  {(() => {
+                    const cl = effectClause(cardOf(c.code), c.desc);
+                    return cl?.text ? <em className="cr-full">{cl.text}</em> : null;
+                  })()}
                 </span>
               </li>
             ))}
@@ -926,6 +933,8 @@ export function DuelScreen({ ctl, onExit, anim = 'normal', autoPlace = false }: 
           send={send}
           onInspect={setDetail}
           zonePicks={zonePicks.length}
+          chainTop={v.chain.length ? v.chain[v.chain.length - 1] : null}
+          me={me}
         />}
 
         {reveal && (
@@ -948,7 +957,7 @@ export function DuelScreen({ ctl, onExit, anim = 'normal', autoPlace = false }: 
         )}
       </div>
 
-      {prompt && !fieldPick && !(fx && (fx.k === 'chain' || fx.k === 'resolve' || fx.k === 'negated' || fx.k === 'xsummon' || fx.k === 'psummon' || fx.k === 'boss')) && <PromptDialog prompt={prompt} picks={picks} setPicks={setPicks} send={send} onInspect={setDetail} />}
+      {prompt && !fieldPick && !(fx && (fx.k === 'act' || fx.k === 'chain' || fx.k === 'resolve' || fx.k === 'negated' || fx.k === 'xsummon' || fx.k === 'psummon' || fx.k === 'boss')) && <PromptDialog prompt={prompt} picks={picks} setPicks={setPicks} send={send} onInspect={setDetail} />}
 
       {panel && (
         <SidePanel
@@ -1092,6 +1101,18 @@ function FxBody({ fx, me }: { fx: Fx; me: Seat }) {
         </div>
       </div>
     );
+  if (fx.k === 'act') {
+    const l = fx.link;
+    return (
+      <div className={`fx fx-act ${l.seat === me ? 'mine' : 'theirs'}`}>
+        <div className="fa-card">
+          <Piece view={{ code: l.code, pos: POS.FACEUP_ATTACK }} size="lg" />
+          <span className="cs-no">{fx.n}</span>
+        </div>
+        <EffectNote link={l} who={l.seat === me ? '나' : '상대'} n={fx.n} />
+      </div>
+    );
+  }
   if (fx.k === 'chain' || fx.k === 'resolve') {
     const newest = fx.k === 'chain' ? fx.links.length : fx.n;
     return (
@@ -1113,7 +1134,7 @@ function FxBody({ fx, me }: { fx: Fx; me: Seat }) {
             </div>
           ))}
         </div>
-        {fx.links[newest - 1]?.desc && <div className="cs-desc">{fx.links[newest - 1].desc}</div>}
+        {fx.links[newest - 1] && <EffectNote link={fx.links[newest - 1]} who={fx.links[newest - 1].seat === me ? '나' : '상대'} n={newest} compact={fx.k === 'resolve'} />}
       </div>
     );
   }
@@ -1226,6 +1247,24 @@ function BottomDock({
 }
 
 /* ───────────── 화면 아래 안내 띠 (필드를 가리지 않는 선택) ───────────── */
+/** 발동한 효과 설명판: 누가, 어떤 카드의, 몇 번 효과를, 그 본문 */
+function EffectNote({ link, who, n, compact }: { link: { code: number; desc: string }; who: string; n: number; compact?: boolean }) {
+  const card = cardOf(link.code);
+  const cl = effectClause(card, link.desc);
+  const label = link.desc && link.desc !== '효과' ? link.desc : cl?.no ? `${cl.no} 효과` : '효과';
+  return (
+    <div className={`effect-note${compact ? ' compact' : ''}`}>
+      <div className="en-head">
+        <span className="en-chain">체인 {n}</span>
+        <span className="en-who">{who}</span>
+        <b>{nameOf(link.code)}</b>
+      </div>
+      <div className="en-label">{label}</div>
+      {!compact && cl?.text && <p className="en-text">{cl.text}</p>}
+    </div>
+  );
+}
+
 function PromptBar({
   prompt,
   fieldPick,
@@ -1236,7 +1275,11 @@ function PromptBar({
   send,
   onInspect,
   zonePicks,
+  chainTop,
+  me,
 }: {
+  chainTop?: { code: number; controller: Seat; desc: string } | null;
+  me?: Seat;
   prompt: Prompt | null;
   fieldPick: boolean;
   picks: number[];
@@ -1257,10 +1300,24 @@ function PromptBar({
   }
   else if (prompt?.kind === 'chain') {
     tone = 'tone-chain';
-    text = prompt.forced ? '처리할 효과를 고르세요' : '체인하시겠습니까? 금색으로 빛나는 카드를 누르면 발동합니다.';
+    if (prompt.forced) text = '처리할 효과를 고르세요';
+    else if (chainTop) {
+      const cl = effectClause(cardOf(chainTop.code), chainTop.desc);
+      const label = chainTop.desc && chainTop.desc !== '효과' ? chainTop.desc : cl?.no ? `${cl.no} 효과` : '효과';
+      text = `${chainTop.controller === me ? '내가' : '상대가'} 「${nameOf(chainTop.code)}」의 효과를 발동했습니다 (${label}). 체인하시겠습니까?`;
+      if (cl?.text)
+        extra = (
+          <p className="bar-effect" onMouseEnter={() => onInspect(chainTop.code)}>
+            <b>{cl.no}</b> {cl.text}
+          </p>
+        );
+    } else text = '지금 발동할 수 있는 효과가 있습니다. 금색으로 빛나는 카드를 누르면 발동합니다.';
     const offField = prompt.options.filter((o) => !onField(o.card.ref) && o.card.ref.l !== LOC.HAND);
+    const effectLine = extra;
     if (offField.length)
       extra = (
+        <>
+        {effectLine}
         <div className="bar-cards">
           {offField.map((o) => (
             <button key={o.i} type="button" className="bar-card" onClick={() => send({ kind: 'chain', i: o.i })} onMouseEnter={() => onInspect(o.card.code)}>
@@ -1275,6 +1332,7 @@ function PromptBar({
             </button>
           ))}
         </div>
+        </>
       );
     if (!prompt.forced)
       actions = (
@@ -1350,12 +1408,27 @@ function PromptDialog({ prompt, picks, setPicks, send, onInspect }: { prompt: Pr
   const grouped = (cards: PromptCard[], render: (pc: PromptCard, i: number) => React.ReactNode) => {
     const groups = new Map<string, number[]>();
     cards.forEach((pc, i) => groups.set(whereOf(pc), [...(groups.get(whereOf(pc)) ?? []), i]));
-    if (groups.size <= 1) return <div className="picks">{cards.map((pc, i) => render(pc, i))}</div>;
+    // 패·덱·묘지·제외·엑스트라 덱은 덱 편집과 같은 순서(종류 → 레벨 → 이름)로. 필드는 자리 순서 그대로
+    const cmp = compareCards('kind');
+    for (const [g, idx] of groups) {
+      if (g.endsWith('필드') || g.endsWith('엑시즈 소재')) continue;
+      idx.sort((x, y) => {
+        const a = cardOf(cards[x].code);
+        const b = cardOf(cards[y].code);
+        if (!a || !b) return (a ? -1 : 1) - (b ? -1 : 1) || x - y;
+        return cmp(a, b) || x - y;
+      });
+    }
+    // 카드가 많으면 작게 해서 한 화면에 다 보이게 (그래도 넘치면 그때만 스크롤)
+    const n = cards.length;
+    const density = n > 16 ? ' tiny' : n > 7 ? ' compact' : '';
     return (
-      <div className="pick-groups">
+      <div className={`pick-groups${density}`}>
         {[...groups].map(([g, idx]) => (
           <section key={g} className="pick-group">
-            <h3>{g}</h3>
+            <h3>
+              {g} <small>{idx.length}장</small>
+            </h3>
             <div className="picks">{idx.map((i) => render(cards[i], i))}</div>
           </section>
         ))}
@@ -1387,6 +1460,14 @@ function PromptDialog({ prompt, picks, setPicks, send, onInspect }: { prompt: Pr
             <div>
               <b>{nameOf(prompt.card.code)}</b>
               {prompt.card.desc && prompt.card.desc !== '효과' && !prompt.card.desc.endsWith('?') && <p className="yn-desc">{prompt.card.desc}</p>}
+              {(() => {
+                const cl = effectClause(cardOf(prompt.card.code), prompt.card.desc?.endsWith('?') ? '' : prompt.card.desc);
+                return cl?.text ? (
+                  <p className="yn-text">
+                    <b>{cl.no}</b> {cl.text}
+                  </p>
+                ) : null;
+              })()}
               <p>이 효과를 발동하시겠습니까?</p>
             </div>
           </div>
