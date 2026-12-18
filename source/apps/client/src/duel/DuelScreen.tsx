@@ -83,7 +83,7 @@ type Fx =
   | { k: 'negated'; n: number };
 
 const SPEED: Record<AnimSpeed, number> = { normal: 1, fast: 0.45, off: 0 };
-const FX_MS: Record<Fx['k'], number> = { finish: 2400, act: 1700, chain: 1700, resolve: 750, xsummon: 1500, psummon: 2900, boss: 4200, turn: 1200, negated: 900 };
+const FX_MS: Record<Fx['k'], number> = { finish: 3600, act: 1700, chain: 1700, resolve: 750, xsummon: 1500, psummon: 2900, boss: 4200, turn: 1200, negated: 900 };
 /** 소환 방법 이름 (에이스 등장 연출의 작은 글씨) */
 const summonWord = (c: Card | undefined, how: string) => {
   if (how === 'pendulum') return '펜듈럼 소환';

@@ -231,25 +231,25 @@ export const sfx = {
   finish(style: 'bs' | 'dh' | 'hgb') {
     const t = now();
     // 공통: 모이는 소리 → 폭발
-    noise({ t, dur: 1.27, from: 200, to: 4000, vol: 0.16, type: 'bandpass', q: 2, a: 1.2 });
-    tone({ t, f: 55, f2: 110, dur: 1.33, type: 'sawtooth', vol: 0.06, cutoff: 900, a: 1.07 });
+    noise({ t, dur: 1.91, from: 200, to: 4000, vol: 0.16, type: 'bandpass', q: 2, a: 1.8 });
+    tone({ t, f: 55, f2: 110, dur: 2.0, type: 'sawtooth', vol: 0.06, cutoff: 900, a: 1.6 });
     if (style === 'dh') {
       // 레이저: 높은 톱니파 지잉
-      tone({ t: t + 1.33, f: 1800, f2: 400, dur: 0.6, type: 'sawtooth', vol: 0.09, cutoff: 5000 });
-      tone({ t: t + 1.33, f: 2400, f2: 600, dur: 0.6, type: 'square', vol: 0.04, cutoff: 4000 });
+      tone({ t: t + 2.0, f: 1800, f2: 400, dur: 0.9, type: 'sawtooth', vol: 0.09, cutoff: 5000 });
+      tone({ t: t + 2.0, f: 2400, f2: 600, dur: 0.9, type: 'square', vol: 0.04, cutoff: 4000 });
     } else if (style === 'hgb') {
       // 두 에너지가 합쳐지는 소리 → 돌진
-      tone({ t: t + 0.6, f: midi(64), dur: 0.53, type: 'triangle', vol: 0.1 });
-      tone({ t: t + 0.6, f: midi(71), dur: 0.53, type: 'triangle', vol: 0.1 });
-      noise({ t: t + 1.33, dur: 0.3, from: 500, to: 6000, vol: 0.22, type: 'bandpass', q: 1, a: 0.27 });
+      tone({ t: t + 0.9, f: midi(64), dur: 0.8, type: 'triangle', vol: 0.1 });
+      tone({ t: t + 0.9, f: midi(71), dur: 0.8, type: 'triangle', vol: 0.1 });
+      noise({ t: t + 2.0, dur: 0.45, from: 500, to: 6000, vol: 0.22, type: 'bandpass', q: 1, a: 0.41 });
     } else {
       // 금 가는 소리 → 깨짐
-      for (let i = 0; i < 6; i++) noise({ t: t + 0.6 + i * 0.11, dur: 0.04, from: 5000 - i * 300, vol: 0.12, type: 'highpass' });
-      noise({ t: t + 1.37, dur: 0.4, from: 8000, to: 1500, vol: 0.25, type: 'highpass' });
+      for (let i = 0; i < 6; i++) noise({ t: t + 0.9 + i * 0.16, dur: 0.06, from: 5000 - i * 300, vol: 0.12, type: 'highpass' });
+      noise({ t: t + 2.06, dur: 0.6, from: 8000, to: 1500, vol: 0.25, type: 'highpass' });
     }
-    const hit = style === 'bs' ? 1.4 : 1.67;
-    tone({ t: t + hit, f: 120, f2: 30, dur: 0.93, type: 'sine', vol: 0.6 });
-    noise({ t: t + hit, dur: 0.8, from: 3000, to: 150, vol: 0.3, type: 'lowpass' });
+    const hit = style === 'bs' ? 2.1 : 2.5;
+    tone({ t: t + hit, f: 120, f2: 30, dur: 1.4, type: 'sine', vol: 0.6 });
+    noise({ t: t + hit, dur: 1.2, from: 3000, to: 150, vol: 0.3, type: 'lowpass' });
   },
   win() {
     const t = now();
