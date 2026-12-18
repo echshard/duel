@@ -163,6 +163,8 @@ export interface LogEntry {
 /** 화면 연출용 사건 */
 export type DuelEvent =
   | { t: 'attack'; from: CardRef; to: CardRef | null }
+  /** 데미지 계산 (전투가 실제로 일어남) */
+  | { t: 'battle'; from: CardRef; to: CardRef | null }
   | { t: 'activate'; ref: CardRef; code: number; seat: Seat; n: number; desc: string }
   | { t: 'solving'; n: number }
   | { t: 'negated'; n: number }

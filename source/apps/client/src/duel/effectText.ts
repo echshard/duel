@@ -6,9 +6,15 @@ const CIRCLED = '①②③④⑤⑥⑦⑧⑨';
 const clauses = (text: string | null | undefined): Map<string, string> => {
   const m = new Map<string, string>();
   if (!text) return m;
+  // 번호로 시작하지 않는 줄(●로 시작하는 세부 항목 등)은 바로 앞 효과에 이어 붙인다
+  let cur: string | null = null;
   for (const line of text.split('\n')) {
     const t = line.trim();
-    if (t && CIRCLED.includes(t[0])) m.set(t[0], t.slice(1).replace(/^[:：]\s*/, '').trim());
+    if (!t) continue;
+    if (CIRCLED.includes(t[0])) {
+      cur = t[0];
+      m.set(cur, t.slice(1).replace(/^[:：]\s*/, '').trim());
+    } else if (cur) m.set(cur, `${m.get(cur)}\n${t}`);
   }
   return m;
 };

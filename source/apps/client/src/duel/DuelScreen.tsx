@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import { LOC, PHASE, POS, type Answer, type CardRef, type CardView, type DuelEvent, type Prompt, type PromptCard, type Seat } from '@core-duel/engine/protocol';
+import { LOC, PHASE, POS, type Answer, type CardRef, type CardView, type DuelEvent, type DuelView, type Prompt, type PromptCard, type Seat } from '@core-duel/engine/protocol';
 import { type Card, compareCards, frameKind } from '@core-duel/shared';
 import { CARDS_BY_ID } from '../data';
 import { CardDetail } from '../components/CardDetail';
@@ -60,6 +60,9 @@ const cardOf = (code: number): Card | undefined => (code ? CARDS_BY_ID.get(code)
 const nameOf = (code: number) => cardOf(code)?.name ?? (code ? `카드 ${code}` : '뒷면 카드');
 
 type MenuAction = { label: string; answer: Answer };
+type FinishStyle = 'bs' | 'dh' | 'hgb';
+/** 마무리 공격 연출이 있는 카드: 스카이블루 • BC / 버그의 마인 / 확격보 · 스카이블루 BA */
+const FINISHERS: Record<number, FinishStyle> = { 100104: 'bs', 100213: 'dh', 100312: 'hgb' };
 type ChainLink = { code: number; seat: Seat; desc: string; ref: CardRef };
 type Fx =
   /** 체인 2 이상이 쌓일 때: 지금까지의 체인을 가운데에 나란히 */
@@ -75,10 +78,12 @@ type Fx =
   /** 테마 에이스 몬스터 등장 (라이브 일러스트) */
   | { k: 'boss'; code: number; seat: Seat; how: string }
   | { k: 'turn'; turn: number; mine: boolean }
+  /** 테마 에이스의 마무리 공격 */
+  | { k: 'finish'; code: number; seat: Seat; style: FinishStyle }
   | { k: 'negated'; n: number };
 
 const SPEED: Record<AnimSpeed, number> = { normal: 1, fast: 0.45, off: 0 };
-const FX_MS: Record<Fx['k'], number> = { act: 1700, chain: 1700, resolve: 750, xsummon: 1500, psummon: 2900, boss: 4200, turn: 1200, negated: 900 };
+const FX_MS: Record<Fx['k'], number> = { finish: 3600, act: 1700, chain: 1700, resolve: 750, xsummon: 1500, psummon: 2900, boss: 4200, turn: 1200, negated: 900 };
 /** 소환 방법 이름 (에이스 등장 연출의 작은 글씨) */
 const summonWord = (c: Card | undefined, how: string) => {
   if (how === 'pendulum') return '펜듈럼 소환';
@@ -321,6 +326,7 @@ export function DuelScreen({ ctl, onExit, anim = 'normal', autoPlace = false }: 
 
   // 연출 큐: 한 번에 하나씩 보여 준다
   const fxTimer = useRef<number>(0);
+  const pendingFinish = useRef<{ key: string; code: number; def: boolean } | null>(null);
   const playNext = useCallback(() => {
     window.clearTimeout(fxTimer.current);
     const next = queue.current.shift();
@@ -345,6 +351,7 @@ export function DuelScreen({ ctl, onExit, anim = 'normal', autoPlace = false }: 
       window.setTimeout(() => setFlashKeys((f) => f.filter((x) => x !== k)), 900);
     };
     const bossAfter: Fx[] = [];
+    let floatDelay = 0;
     for (const ev of st.events) {
       // 효과음 (연출을 꺼도 소리는 난다)
       if (ev.t === 'summon') {
@@ -365,11 +372,30 @@ export function DuelScreen({ ctl, onExit, anim = 'normal', autoPlace = false }: 
         window.setTimeout(() => setReveal((x) => (x === r ? null : x)), 4000);
       } else if (ev.t === 'damage' || ev.t === 'recover') {
         const id = Math.random();
-        setFloats((f) => [...f, { id, seat: ev.seat, text: `${ev.t === 'damage' ? '−' : '+'}${ev.amount}`, kind: ev.t === 'damage' ? 'dmg' : 'heal' }]);
-        window.setTimeout(() => setFloats((f) => f.filter((x) => x.id !== id)), 1600);
+        const e = ev;
+        // 끝내기 연출 중이면 공격이 꽂힌 뒤에 숫자가 뜬다
+        window.setTimeout(() => {
+          setFloats((f) => [...f, { id, seat: e.seat, text: `${e.t === 'damage' ? '−' : '+'}${e.amount}`, kind: e.t === 'damage' ? 'dmg' : 'heal' }]);
+          window.setTimeout(() => setFloats((f) => f.filter((x) => x.id !== id)), 1600);
+        }, floatDelay);
       } else if (ev.t === 'attack') {
         const atk = st.view.players[ev.from.c].mzone[ev.from.s];
-        showLunge(ev.from, ev.to, atk?.code ?? 0, !!atk && isDefense(atk.pos));
+        // 에이스가 끝내기 공격을 할 것 같으면 데미지 계산 때까지 기다렸다가 전용 연출
+        if (atk && FINISHERS[atk.code] && speed && lethalNow(st.view, ev.from, ev.to)) pendingFinish.current = { key: refKey(ev.from), code: atk.code, def: isDefense(atk.pos) };
+        else showLunge(ev.from, ev.to, atk?.code ?? 0, !!atk && isDefense(atk.pos));
+      } else if (ev.t === 'battle') {
+        const p = pendingFinish.current;
+        if (p && p.key === refKey(ev.from)) {
+          pendingFinish.current = null;
+          const later = st.events.slice(st.events.indexOf(ev) + 1);
+          const hit = later.some((e) => e.t === 'damage' && e.seat !== ev.from.c);
+          const lethal = hit ? !!st.result && st.result.winner === ev.from.c : lethalNow(st.view, ev.from, ev.to);
+          if (lethal) {
+            queue.current.push({ k: 'finish', code: p.code, seat: ev.from.c, style: FINISHERS[p.code] });
+            sfx.finish(FINISHERS[p.code]);
+            floatDelay = FX_MS.finish * speed * 0.7;
+          } else showLunge(ev.from, ev.to, p.code, p.def);
+        }
       }
       if (ev.t === 'activate') {
         // 발동한 카드는 언제나 필드에서 반짝인다. 체인 2부터는 체인이 쌓이는 연출
@@ -414,7 +440,7 @@ export function DuelScreen({ ctl, onExit, anim = 'normal', autoPlace = false }: 
   }, [st]);
 
   // 승패 소리
-  const resultWinner = st?.result ? st.result.winner : undefined;
+  const resultWinner = st?.result && !fx ? st.result.winner : undefined;
   useEffect(() => {
     if (resultWinner === undefined) return;
     if (resultWinner === me || (s.mode === 'local' && resultWinner !== null)) sfx.win();
@@ -443,6 +469,17 @@ export function DuelScreen({ ctl, onExit, anim = 'normal', autoPlace = false }: 
     return () => window.removeEventListener('keydown', onKey);
   }, []);
 
+  /** 이 공격으로 상대 LP가 0이 되는지 (지금 보이는 공격력·LP 기준) */
+  function lethalNow(view: DuelView, from: CardRef, to: CardRef | null): boolean {
+    const a = view.players[from.c].mzone[from.s];
+    if (!a || a.atk === undefined) return false;
+    const lp = view.players[(1 - from.c) as Seat].lp;
+    if (!to) return a.atk >= lp;
+    const t = view.players[to.c].mzone[to.s];
+    if (!t || isDefense(t.pos) || t.atk === undefined) return false;
+    return a.atk - t.atk >= lp;
+  }
+
   function showLunge(from: CardRef, to: CardRef | null, code: number, def: boolean) {
     window.requestAnimationFrame(() => {
       const arena = arenaRef.current;
@@ -450,9 +487,8 @@ export function DuelScreen({ ctl, onExit, anim = 'normal', autoPlace = false }: 
       const box = arena.getBoundingClientRect();
       const fromKey = refKey(from);
       const a = arena.querySelector(`[data-ref="${fromKey}"]`)?.getBoundingClientRect();
-      // 직접 공격은 상대 필드 가운데(상대 메인 몬스터 존 가운데 칸)를 향한다
-      const target = to ?? { c: (1 - from.c) as Seat, l: LOC.MZONE, s: 2 };
-      const b = arena.querySelector(`[data-ref="${refKey(target)}"]`)?.getBoundingClientRect();
+      // 직접 공격은 상대의 패(플레이어 자리)를 향한다
+      const b = (to ? arena.querySelector(`[data-ref="${refKey(to)}"]`) : arena.querySelector(from.c === me ? '.opp-hand' : '.my-hand'))?.getBoundingClientRect();
       if (!a || !b) return;
       const id = Math.random();
       setLunge({
@@ -916,14 +952,17 @@ export function DuelScreen({ ctl, onExit, anim = 'normal', autoPlace = false }: 
               ['--lw' as string]: `${lunge.w}px`,
             }}
           >
-            <Piece view={{ code: lunge.code, pos: POS.FACEUP_ATTACK }} size="md" />
+            <div className="lunge-body">
+              <span className="lunge-aura" />
+              <Piece view={{ code: lunge.code, pos: POS.FACEUP_ATTACK }} size="md" />
+            </div>
             <span className="impact" style={{ left: `calc(var(--dx) / 0.82)`, top: `calc(var(--dy) / 0.82)` }} />
           </div>
         )}
 
         <FxLayer fx={fx} me={me} speed={speed} bosses={bosses} onSkip={playNext} />
 
-        {!(dock && !fieldPick) && <PromptBar
+        {!(dock && !fieldPick) && !(prompt?.kind === 'chain' && fx && (fx.k === 'act' || fx.k === 'chain' || fx.k === 'resolve')) && <PromptBar
           prompt={prompt}
           fieldPick={!!fieldPick}
           picks={picks}
@@ -1005,7 +1044,7 @@ export function DuelScreen({ ctl, onExit, anim = 'normal', autoPlace = false }: 
         </div>
       )}
 
-      {st.result && (
+      {st.result && !fx && (
         <div className="cover result">
           <div className="cover-box">
             <h2 className={st.result.winner === me || s.mode === 'local' ? 'win' : 'lose'}>
@@ -1101,6 +1140,7 @@ function FxBody({ fx, me }: { fx: Fx; me: Seat }) {
         </div>
       </div>
     );
+  if (fx.k === 'finish') return <Finisher fx={fx} me={me} />;
   if (fx.k === 'act') {
     const l = fx.link;
     return (
@@ -1247,6 +1287,56 @@ function BottomDock({
 }
 
 /* ───────────── 화면 아래 안내 띠 (필드를 가리지 않는 선택) ───────────── */
+/** 테마 에이스의 끝내기 공격 연출 */
+function Finisher({ fx, me }: { fx: Extract<Fx, { k: 'finish' }>; me: Seat }) {
+  const card = <Piece view={{ code: fx.code, pos: POS.FACEUP_ATTACK }} size="lg" />;
+  const dir = fx.seat === me ? 'up' : 'down';
+  return (
+    <div className={`fx fx-finish fin-${fx.style} fin-${dir}`}>
+      <div className="fin-dim" />
+      {fx.style === 'dh' && (
+        <>
+          <div className="fin-card">
+            <span className="fin-swirl" />
+            {card}
+          </div>
+          <span className="fin-beam" />
+          <span className="fin-hit" />
+        </>
+      )}
+      {fx.style === 'hgb' && (
+        <>
+          <span className="fin-orb blue" />
+          <span className="fin-orb red" />
+          <div className="fin-card">
+            <span className="fin-aura" />
+            {card}
+          </div>
+          <span className="fin-hit" />
+        </>
+      )}
+      {fx.style === 'bs' && (
+        <>
+          <div className="fin-card">
+            {card}
+            <svg className="fin-crack" viewBox="0 0 100 140" preserveAspectRatio="none" aria-hidden="true">
+              <path d="M50 0 L46 28 L58 46 L44 70 L55 92 L48 140" />
+              <path d="M46 28 L20 40 L8 66" />
+              <path d="M58 46 L84 52 L96 34" />
+              <path d="M44 70 L18 96 L4 104" />
+              <path d="M55 92 L80 110 L94 132" />
+            </svg>
+          </div>
+          <span className="fin-burst" />
+          <span className="fin-ring" />
+          <span className="fin-ring r2" />
+        </>
+      )}
+      <b className="fin-name">{nameOf(fx.code)}</b>
+    </div>
+  );
+}
+
 /** 발동한 효과 설명판: 누가, 어떤 카드의, 몇 번 효과를, 그 본문 */
 function EffectNote({ link, who, n, compact }: { link: { code: number; desc: string }; who: string; n: number; compact?: boolean }) {
   const card = cardOf(link.code);
@@ -1301,39 +1391,38 @@ function PromptBar({
   else if (prompt?.kind === 'chain') {
     tone = 'tone-chain';
     if (prompt.forced) text = '처리할 효과를 고르세요';
-    else if (chainTop) {
-      const cl = effectClause(cardOf(chainTop.code), chainTop.desc);
-      const label = chainTop.desc && chainTop.desc !== '효과' ? chainTop.desc : cl?.no ? `${cl.no} 효과` : '효과';
-      text = `${chainTop.controller === me ? '내가' : '상대가'} 「${nameOf(chainTop.code)}」의 효과를 발동했습니다 (${label}). 체인하시겠습니까?`;
-      if (cl?.text)
-        extra = (
-          <p className="bar-effect" onMouseEnter={() => onInspect(chainTop.code)}>
-            <b>{cl.no}</b> {cl.text}
-          </p>
-        );
-    } else text = '지금 발동할 수 있는 효과가 있습니다. 금색으로 빛나는 카드를 누르면 발동합니다.';
-    const offField = prompt.options.filter((o) => !onField(o.card.ref) && o.card.ref.l !== LOC.HAND);
-    const effectLine = extra;
-    if (offField.length)
-      extra = (
-        <>
-        {effectLine}
-        <div className="bar-cards">
-          {offField.map((o) => (
-            <button key={o.i} type="button" className="bar-card" onClick={() => send({ kind: 'chain', i: o.i })} onMouseEnter={() => onInspect(o.card.code)}>
+    else if (chainTop) text = `${chainTop.controller === me ? '내가' : '상대가'} 「${nameOf(chainTop.code)}」의 효과를 발동했습니다. 아래 효과로 체인할 수 있습니다.`;
+    else text = '지금 발동할 수 있는 효과가 있습니다.';
+    // 내가 체인할 수 있는 효과: 카드마다 몇 번 효과인지와 그 본문. 누르면 바로 발동
+    extra = (
+      <div className="bar-chains">
+        {prompt.options
+          // 같은 카드의 같은 효과가 여러 장이면 한 줄로 (×2)
+          .filter((o, k, all) => all.findIndex((x) => x.card.code === o.card.code && x.card.desc === o.card.desc && x.card.ref.l === o.card.ref.l) === k)
+          .map((o) => {
+          const same = prompt.options.filter((x) => x.card.code === o.card.code && x.card.desc === o.card.desc && x.card.ref.l === o.card.ref.l).length;
+          const cl = effectClause(cardOf(o.card.code), o.card.desc);
+          const label = o.card.desc && o.card.desc !== '효과' ? o.card.desc : cl?.no ? `${cl.no} 효과` : '효과';
+          return (
+            <button key={o.i} type="button" className="bar-chain" onClick={() => send({ kind: 'chain', i: o.i })} onMouseEnter={() => onInspect(o.card.code)}>
               <Piece view={{ code: o.card.code, pos: POS.FACEUP_ATTACK }} size="sm" />
-              <span>
-                {nameOf(o.card.code)}
-                <small>
-                  {LOC_LABEL[o.card.ref.l & ~LOC.OVERLAY] ?? ''}
-                  {o.card.desc ? ` · ${o.card.desc}` : ''}
-                </small>
+              <span className="bc-body">
+                <span className="bc-head">
+                  <b>{nameOf(o.card.code)}</b>
+                  <small>
+                    {LOC_LABEL[o.card.ref.l & ~LOC.OVERLAY] ?? ''}
+                    {same > 1 ? ` · ${same}장` : ''}
+                  </small>
+                </span>
+                <span className="bc-label">{label}</span>
+                {cl?.text && <span className="bc-text">{cl.text}</span>}
               </span>
+              <span className="bc-go">발동</span>
             </button>
-          ))}
-        </div>
-        </>
-      );
+          );
+        })}
+      </div>
+    );
     if (!prompt.forced)
       actions = (
         <button type="button" className="bar-btn" onClick={() => send({ kind: 'chain', i: null })} autoFocus>

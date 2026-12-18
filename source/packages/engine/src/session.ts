@@ -853,6 +853,10 @@ export class DuelSession {
         this.pushEvent(null, { t: 'attack', from, to });
         return;
       }
+      case OcgMessageType.BATTLE: {
+        this.pushEvent(null, { t: 'battle', from: this.ref(m.card), to: m.target ? this.ref(m.target) : null });
+        return;
+      }
       case OcgMessageType.EQUIP:
         return;
       case OcgMessageType.CONFIRM_CARDS: {
