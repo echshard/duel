@@ -1119,3 +1119,37 @@ button.pile:hover .pile-slot { transform: translateY(-2px); }
   62% { transform: translate(-50%, -50%) scale(1.25); opacity: 0; filter: brightness(4); }
   100% { opacity: 0; }
 }
+
+/* ───────── 연출 세게: 흔들림, 번쩍임, 불꽃 ───────── */
+.board-wrap.shake { animation: shakeS 0.38s ease-out; }
+.board-wrap.shake-big { animation: shakeB 0.68s ease-out; }
+@keyframes shakeS { 0%, 100% { transform: none; } 20% { transform: translate(-5px, 3px); } 40% { transform: translate(5px, -3px); } 60% { transform: translate(-3px, 2px); } 80% { transform: translate(2px, -1px); } }
+@keyframes shakeB { 0%, 100% { transform: none; } 10% { transform: translate(-14px, 8px) rotate(-0.6deg); } 25% { transform: translate(12px, -9px) rotate(0.5deg); } 40% { transform: translate(-9px, 6px); } 55% { transform: translate(7px, -4px); } 70% { transform: translate(-4px, 3px); } 85% { transform: translate(2px, -1px); } }
+
+/* 일반 공격도 더 세게 */
+.lunge .impact::before { width: 150px; height: 150px; margin: -75px 0 0 -75px; background: radial-gradient(circle, #fff 0 10%, rgba(255, 70, 40, 0.9) 30%, rgba(200, 0, 20, 0.45) 50%, transparent 70%); }
+.lunge .impact::after { border-color: #ffb199; border-width: 4px; box-shadow: 0 0 18px #ff3b2f; }
+
+.fx-finish { --hit: 0.6; }
+.fin-hgb { --hit: 0.68; }
+.fin-bs { --hit: 0.58; }
+/* 꽂히는 곳: 버그의 마인·BA는 상대 쪽, BC는 가운데 */
+.fin-sparks, .fin-flash { position: absolute; left: 50%; top: 6%; }
+.fin-bs .fin-sparks { top: 50%; }
+.fin-charge { position: absolute; left: 50%; top: 50%; }
+.fin-sparks i, .fin-charge i { position: absolute; left: 0; top: 0; display: block; height: 3vh; margin-left: -1px; border-radius: 2px; background: linear-gradient(to top, transparent, #fff 40%, var(--fc)); box-shadow: 0 0 8px var(--fc), 0 0 16px var(--fc); transform-origin: 50% 0; opacity: 0; }
+.fin-sparks i { animation: sparkOut calc(var(--dur, 3.6s) * 0.22) cubic-bezier(0.1, 0.8, 0.3, 1) both; animation-delay: calc(var(--dur, 3.6s) * var(--hit)); }
+@keyframes sparkOut { 0% { opacity: 0; transform: rotate(var(--a)) translateY(0) scaleY(1.6); } 2% { opacity: 1; transform: rotate(var(--a)) translateY(0) scaleY(1.6); } 100% { opacity: 0; transform: rotate(var(--a)) translateY(var(--d)) scaleY(0.4); } }
+.fin-charge i { width: 3px; height: 1.6vh; animation: chargeIn calc(var(--dur, 3.6s) * 0.16) ease-in both infinite; animation-delay: calc(var(--dur, 3.6s) * (0.16 + var(--dl))); animation-iteration-count: 2; }
+@keyframes chargeIn { 0% { opacity: 0; transform: rotate(var(--a)) translateY(var(--d)); } 30% { opacity: 1; } 90% { opacity: 0.9; } 100% { opacity: 0; transform: rotate(var(--a)) translateY(1vh); } }
+.fin-flash { width: 0; height: 0; }
+.fin-flash::before { content: ''; position: absolute; left: -45vh; top: -45vh; width: 90vh; height: 90vh; border-radius: 50%; background: radial-gradient(circle, #fff 0 6%, rgba(255, 255, 255, 0.7) 16%, var(--fc) 30%, transparent 60%); mix-blend-mode: screen; opacity: 0; animation: finFlash calc(var(--dur, 3.6s) * 0.2) ease-out both; animation-delay: calc(var(--dur, 3.6s) * var(--hit)); }
+.fin-bs .fin-flash { top: 50%; }
+@keyframes finFlash { 0% { opacity: 0; transform: scale(0.3); } 2% { opacity: 1; transform: scale(0.3); } 30% { opacity: 0.9; transform: scale(1); } 100% { opacity: 0; transform: scale(1.2); } }
+/* 더 진하게 */
+.fin-swirl { filter: blur(8px) saturate(1.6); }
+.fin-beam { box-shadow: 0 0 22px #b14bff, 0 0 44px #2bff8a, 0 0 70px #fff; }
+.fin-aura { background: radial-gradient(ellipse, #fff 0 6%, rgba(210, 130, 255, 1) 20%, rgba(130, 40, 255, 0.75) 45%, transparent 72%); }
+.fin-burst { filter: blur(0.5px) drop-shadow(0 0 10px #3dff8f) drop-shadow(0 0 20px #3dff8f); }
+.fin-card > .pc { box-shadow: 0 0 0 2px #fff, 0 0 26px var(--fc), 0 0 60px var(--fc); }
+@media (prefers-reduced-motion: reduce) { .board-wrap.shake, .board-wrap.shake-big { animation: none; } }

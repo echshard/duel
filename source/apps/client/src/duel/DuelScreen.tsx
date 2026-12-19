@@ -394,6 +394,10 @@ export function DuelScreen({ ctl, onExit, anim = 'normal', autoPlace = false }: 
             queue.current.push({ k: 'finish', code: p.code, seat: ev.from.c, style: FINISHERS[p.code] });
             sfx.finish(FINISHERS[p.code]);
             floatDelay = FX_MS.finish * speed * 0.7;
+            const hitAt = { dh: 0.6, hgb: 0.68, bs: 0.58 }[FINISHERS[p.code]];
+            // 대기 중인 연출이 있으면 그만큼 늦게 흔든다
+            const ahead = queue.current.slice(0, -1).reduce((a, f) => a + FX_MS[f.k] * speed, 0) + (playing.current ? 600 : 0);
+            shake(true, ahead + FX_MS.finish * speed * hitAt);
           } else showLunge(ev.from, ev.to, p.code, p.def);
         }
       }
@@ -469,6 +473,19 @@ export function DuelScreen({ ctl, onExit, anim = 'normal', autoPlace = false }: 
     return () => window.removeEventListener('keydown', onKey);
   }, []);
 
+  /** 필드를 흔든다 (공격이 꽂힐 때) */
+  function shake(big: boolean, delay: number) {
+    window.setTimeout(() => {
+      const el = arenaRef.current?.querySelector('.board-wrap');
+      if (!el) return;
+      const cls = big ? 'shake-big' : 'shake';
+      el.classList.remove('shake', 'shake-big');
+      void (el as HTMLElement).offsetWidth;
+      el.classList.add(cls);
+      window.setTimeout(() => el.classList.remove(cls), big ? 700 : 400);
+    }, delay);
+  }
+
   /** 이 공격으로 상대 LP가 0이 되는지 (지금 보이는 공격력·LP 기준) */
   function lethalNow(view: DuelView, from: CardRef, to: CardRef | null): boolean {
     const a = view.players[from.c].mzone[from.s];
@@ -503,6 +520,7 @@ export function DuelScreen({ ctl, onExit, anim = 'normal', autoPlace = false }: 
         y2: b.top + b.height / 2 - box.top,
       });
       window.setTimeout(() => setLunge((x) => (x?.id === id ? null : x)), 900);
+      shake(false, 360);
     });
   }
 
@@ -1288,12 +1306,31 @@ function BottomDock({
 
 /* ───────────── 화면 아래 안내 띠 (필드를 가리지 않는 선택) ───────────── */
 /** 테마 에이스의 끝내기 공격 연출 */
+const SPARKS = Array.from({ length: 18 }, (_, i) => ({ a: (360 / 18) * i + ((i * 37) % 13), d: 14 + ((i * 53) % 11), w: 2 + (i % 3) }));
 function Finisher({ fx, me }: { fx: Extract<Fx, { k: 'finish' }>; me: Seat }) {
   const card = <Piece view={{ code: fx.code, pos: POS.FACEUP_ATTACK }} size="lg" />;
+  // 기가 모일 때 빨려 들어오는 알갱이, 꽂힐 때 튀는 불꽃
+  const charge = (
+    <span className="fin-charge" aria-hidden="true">
+      {SPARKS.map((p, i) => (
+        <i key={i} style={{ ['--a' as string]: `${p.a}deg`, ['--d' as string]: `${p.d + 6}vh`, ['--dl' as string]: `${(i % 6) * 0.03}` }} />
+      ))}
+    </span>
+  );
+  const sparks = (
+    <span className="fin-sparks" aria-hidden="true">
+      {SPARKS.map((p, i) => (
+        <i key={i} style={{ ['--a' as string]: `${p.a}deg`, ['--d' as string]: `${p.d}vh`, width: p.w }} />
+      ))}
+    </span>
+  );
   const dir = fx.seat === me ? 'up' : 'down';
   return (
     <div className={`fx fx-finish fin-${fx.style} fin-${dir}`}>
       <div className="fin-dim" />
+      {charge}
+      {sparks}
+      <span className="fin-flash" />
       {fx.style === 'dh' && (
         <>
           <div className="fin-card">

@@ -3,6 +3,9 @@ type Track = 'menu' | 'duel' | null;
 
 let ctx: AudioContext | null = null;
 let noiseBuf: AudioBuffer | null = null;
+let crunch: WaveShaperNode;
+/** 효과음은 배경음보다 훨씬 크게 */
+const SFX_BOOST = 1.8;
 let master: GainNode;
 let sfxBus: GainNode;
 let bgmBus: GainNode;
@@ -21,8 +24,23 @@ function ensure(): AudioContext | null {
   if (!AC) return null;
   ctx = new AC();
   master = ctx.createGain();
-  master.gain.value = 0.9;
-  master.connect(ctx.destination);
+  master.gain.value = 1;
+  // 효과음을 크게 내도 찢어지지 않게 마지막에 리미터
+  const limiter = ctx.createDynamicsCompressor();
+  limiter.threshold.value = -10;
+  limiter.knee.value = 6;
+  limiter.ratio.value = 12;
+  limiter.attack.value = 0.003;
+  limiter.release.value = 0.2;
+  master.connect(limiter).connect(ctx.destination);
+  // 쾅 소리용 찌그러뜨리기
+  crunch = ctx.createWaveShaper();
+  const curve = new Float32Array(1024);
+  for (let i = 0; i < 1024; i++) {
+    const x = (i / 1023) * 2 - 1;
+    curve[i] = Math.tanh(x * 4);
+  }
+  crunch.curve = curve;
   // 짧은 잔향 (무작위 감쇠 잡음으로 만든 임펄스)
   reverb = ctx.createConvolver();
   const len = ctx.sampleRate * 1.8;
@@ -36,8 +54,9 @@ function ensure(): AudioContext | null {
   wet.gain.value = 0.28;
   reverb.connect(wet).connect(master);
   sfxBus = ctx.createGain();
-  sfxBus.gain.value = sfxVol;
+  sfxBus.gain.value = sfxVol * SFX_BOOST;
   sfxBus.connect(master);
+  crunch.connect(sfxBus);
   sfxBus.connect(reverb);
   bgmBus = ctx.createGain();
   bgmBus.gain.value = bgmVol;
@@ -62,7 +81,7 @@ export function setVolumes(sfx: number, bgm: number) {
   sfxVol = sfx;
   bgmVol = bgm;
   if (!ctx) return;
-  sfxBus.gain.setTargetAtTime(sfx, ctx.currentTime, 0.05);
+  sfxBus.gain.setTargetAtTime(sfx * SFX_BOOST, ctx.currentTime, 0.05);
   bgmBus.gain.setTargetAtTime(bgm, ctx.currentTime, 0.2);
   if (bgm === 0) stopBgm();
   else if (wanted && playing !== wanted) startBgm(wanted);
@@ -71,7 +90,7 @@ export function setVolumes(sfx: number, bgm: number) {
 /* ───────── 소리 재료 ───────── */
 const midi = (n: number) => 440 * Math.pow(2, (n - 69) / 12);
 
-function tone(o: { f: number; f2?: number; t?: number; dur: number; type?: OscillatorType; vol?: number; a?: number; bus?: GainNode; detune?: number; q?: number; cutoff?: number }) {
+function tone(o: { f: number; f2?: number; t?: number; dur: number; type?: OscillatorType; vol?: number; a?: number; bus?: AudioNode; detune?: number; q?: number; cutoff?: number }) {
   const c = ensure();
   if (!c || c.state !== 'running') return;
   const t = (o.t ?? c.currentTime) + 0.002;
@@ -100,7 +119,7 @@ function tone(o: { f: number; f2?: number; t?: number; dur: number; type?: Oscil
   osc.stop(t + o.dur + 0.05);
 }
 
-function noise(o: { t?: number; dur: number; vol?: number; from: number; to?: number; type?: BiquadFilterType; q?: number; bus?: GainNode; a?: number }) {
+function noise(o: { t?: number; dur: number; vol?: number; from: number; to?: number; type?: BiquadFilterType; q?: number; bus?: AudioNode; a?: number }) {
   const c = ensure();
   if (!c || c.state !== 'running') return;
   const t = (o.t ?? c.currentTime) + 0.002;
@@ -128,6 +147,14 @@ function noise(o: { t?: number; dur: number; vol?: number; from: number; to?: nu
 }
 
 const now = () => ensure()?.currentTime ?? 0;
+
+/** 묵직한 폭발음: 찌그러진 저음 + 잡음 꼬리 */
+function boom(t: number, size = 1) {
+  tone({ t, f: 150, f2: 28, dur: 0.9 * size, type: 'sine', vol: 0.9, bus: crunch });
+  tone({ t, f: 70, f2: 30, dur: 1.4 * size, type: 'triangle', vol: 0.5 });
+  noise({ t, dur: 0.12, from: 6000, vol: 0.5, type: 'highpass' });
+  noise({ t, dur: 1.3 * size, from: 2500, to: 120, vol: 0.45, type: 'lowpass', bus: crunch });
+}
 
 /* ───────── 효과음 ───────── */
 export const sfx = {
@@ -164,6 +191,7 @@ export const sfx = {
   /** 엑스트라 덱 소환: 상승음 + 울림 */
   xsummon() {
     const t = now();
+    boom(t + 0.5, 0.5);
     noise({ t, dur: 0.8, from: 200, to: 5000, vol: 0.16, type: 'bandpass', q: 1.5, a: 0.4 });
     [0, 4, 7, 12].forEach((n, i) => tone({ t: t + 0.5 + i * 0.06, f: midi(64 + n), dur: 0.9, type: 'triangle', vol: 0.09 }));
     tone({ t: t + 0.5, f: 82, dur: 0.9, type: 'sine', vol: 0.3 });
@@ -171,6 +199,7 @@ export const sfx = {
   /** 에이스 등장: 묵직한 울림 */
   boss() {
     const t = now();
+    boom(t, 1.2);
     tone({ t, f: 55, f2: 41, dur: 1.6, type: 'sine', vol: 0.45 });
     noise({ t, dur: 1.2, from: 3000, to: 200, vol: 0.2, type: 'lowpass', q: 0.5 });
     [0, 7, 12, 16].forEach((n, i) => tone({ t: t + 0.1 + i * 0.09, f: midi(57 + n), dur: 1.8, type: 'sawtooth', vol: 0.05, cutoff: 2400 }));
@@ -203,9 +232,10 @@ export const sfx = {
   /** 공격: 휙 + 쾅 */
   attack() {
     const t = now();
-    noise({ t, dur: 0.4, from: 600, to: 4000, vol: 0.18, type: 'bandpass', q: 1.2, a: 0.25 });
-    tone({ t: t + 0.38, f: 120, f2: 40, dur: 0.35, type: 'sine', vol: 0.5 });
-    noise({ t: t + 0.38, dur: 0.25, from: 3000, to: 200, vol: 0.25, type: 'lowpass' });
+    // 기를 모으는 소리 → 휙 → 쾅
+    noise({ t, dur: 0.36, from: 300, to: 5000, vol: 0.3, type: 'bandpass', q: 1.4, a: 0.3 });
+    tone({ t, f: 90, f2: 220, dur: 0.35, type: 'sawtooth', vol: 0.12, cutoff: 1400 });
+    boom(t + 0.36, 0.6);
   },
   /** LP가 줄 때 */
   damage(amount: number) {
@@ -231,25 +261,25 @@ export const sfx = {
   finish(style: 'bs' | 'dh' | 'hgb') {
     const t = now();
     // 공통: 모이는 소리 → 폭발
-    noise({ t, dur: 1.91, from: 200, to: 4000, vol: 0.16, type: 'bandpass', q: 2, a: 1.8 });
-    tone({ t, f: 55, f2: 110, dur: 2.0, type: 'sawtooth', vol: 0.06, cutoff: 900, a: 1.6 });
+    noise({ t, dur: 1.91, from: 200, to: 4000, vol: 0.35, type: 'bandpass', q: 2, a: 1.8 });
+    tone({ t, f: 55, f2: 110, dur: 2.0, type: 'sawtooth', vol: 0.15, cutoff: 900, a: 1.6 });
     if (style === 'dh') {
       // 레이저: 높은 톱니파 지잉
-      tone({ t: t + 2.0, f: 1800, f2: 400, dur: 0.9, type: 'sawtooth', vol: 0.09, cutoff: 5000 });
-      tone({ t: t + 2.0, f: 2400, f2: 600, dur: 0.9, type: 'square', vol: 0.04, cutoff: 4000 });
+      tone({ t: t + 2.0, f: 1800, f2: 400, dur: 0.9, type: 'sawtooth', vol: 0.24, cutoff: 5000 });
+      tone({ t: t + 2.0, f: 2400, f2: 600, dur: 0.9, type: 'square', vol: 0.1, cutoff: 4000 });
     } else if (style === 'hgb') {
       // 두 에너지가 합쳐지는 소리 → 돌진
-      tone({ t: t + 0.9, f: midi(64), dur: 0.8, type: 'triangle', vol: 0.1 });
-      tone({ t: t + 0.9, f: midi(71), dur: 0.8, type: 'triangle', vol: 0.1 });
-      noise({ t: t + 2.0, dur: 0.45, from: 500, to: 6000, vol: 0.22, type: 'bandpass', q: 1, a: 0.41 });
+      tone({ t: t + 0.9, f: midi(64), dur: 0.8, type: 'triangle', vol: 0.22 });
+      tone({ t: t + 0.9, f: midi(71), dur: 0.8, type: 'triangle', vol: 0.22 });
+      noise({ t: t + 2.0, dur: 0.45, from: 500, to: 6000, vol: 0.5, type: 'bandpass', q: 1, a: 0.41 });
     } else {
       // 금 가는 소리 → 깨짐
-      for (let i = 0; i < 6; i++) noise({ t: t + 0.9 + i * 0.16, dur: 0.06, from: 5000 - i * 300, vol: 0.12, type: 'highpass' });
-      noise({ t: t + 2.06, dur: 0.6, from: 8000, to: 1500, vol: 0.25, type: 'highpass' });
+      for (let i = 0; i < 6; i++) noise({ t: t + 0.9 + i * 0.16, dur: 0.06, from: 5000 - i * 300, vol: 0.32, type: 'highpass' });
+      noise({ t: t + 2.06, dur: 0.6, from: 8000, to: 1500, vol: 0.6, type: 'highpass' });
     }
-    const hit = style === 'bs' ? 2.1 : 2.5;
-    tone({ t: t + hit, f: 120, f2: 30, dur: 1.4, type: 'sine', vol: 0.6 });
-    noise({ t: t + hit, dur: 1.2, from: 3000, to: 150, vol: 0.3, type: 'lowpass' });
+    const hit = style === 'bs' ? 2.09 : style === 'dh' ? 2.16 : 2.45;
+    boom(t + hit, 1.6);
+    boom(t + hit + 0.18, 1);
   },
   win() {
     const t = now();
