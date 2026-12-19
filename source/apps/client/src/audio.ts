@@ -173,6 +173,18 @@ export const sfx = {
     tone({ t: t + 0.05, f: midi(62 + n * 2), f2: midi(74 + n * 2), dur: 0.4, type: 'sawtooth', vol: 0.05, cutoff: 2400 });
     tone({ t: t + 0.3, f: midi(86 + n * 2), dur: 0.35, type: 'sine', vol: 0.08 });
   },
+  /** 묘지로: (파괴면 부서지는 소리) 슉 하고 내려가는 소리 + 낮은 울림 */
+  toGrave(destroyed: boolean) {
+    const t = now();
+    if (destroyed) {
+      noise({ t, dur: 0.18, from: 5000, to: 1200, vol: 0.32, type: 'highpass' });
+      tone({ t, f: 220, f2: 70, dur: 0.25, type: 'square', vol: 0.06, cutoff: 1500 });
+    }
+    const t2 = t + (destroyed ? 0.12 : 0);
+    noise({ t: t2, dur: 0.5, from: 2600, to: 300, vol: 0.16, type: 'bandpass', q: 1.2 });
+    tone({ t: t2 + 0.45, f: 140, f2: 55, dur: 0.4, type: 'sine', vol: 0.22 });
+    tone({ t: t2 + 0.45, f: midi(50), dur: 0.6, type: 'triangle', vol: 0.05 });
+  },
   /** 카드를 필드에 놓기 */
   place() {
     noise({ dur: 0.12, from: 2200, to: 600, vol: 0.18, type: 'bandpass', q: 0.8 });

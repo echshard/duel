@@ -1169,3 +1169,34 @@ button.pile:hover .pile-slot { transform: translateY(-2px); }
 .lv-cells i.extra { width: auto; height: auto; padding: 1px 6px; border-radius: 99px; background: #5a1f1f; color: #ffb0a6; font-size: 11px; font-weight: 800; box-shadow: none; }
 .dialog-actions .lv-gauge { margin-right: auto; }
 @media (max-width: 760px) { .lv-cells i { width: 13px; height: 13px; } .lv-num b { font-size: 18px; } }
+
+/* ───────── 묘지로 보내짐: 나온 자리에서 묘지로 빨려 들어간다 ───────── */
+.ghost { position: absolute; z-index: 24; pointer-events: none; width: 0; height: 0; }
+.ghost-body { position: absolute; left: 0; top: 0; transform: translate(-50%, -50%); animation: ghostFly 1.05s cubic-bezier(0.5, 0, 0.6, 1) both; animation-delay: var(--gdl, 0ms); }
+.ghost-body > .pc { --w: calc(var(--cw) * 1.02); box-shadow: 0 0 0 1.5px rgba(180, 140, 255, 0.8), 0 0 18px rgba(130, 80, 255, 0.6); }
+@keyframes ghostFly {
+  0% { transform: translate(-50%, -50%) scale(1); opacity: 0; filter: none; }
+  6% { opacity: 1; }
+  22% { transform: translate(-50%, calc(-50% - 12px)) scale(1.06); filter: brightness(1.15); }
+  78% { transform: translate(calc(-50% + var(--dx)), calc(-50% + var(--dy))) scale(0.58) rotate(-8deg); opacity: 1; filter: brightness(1.3) saturate(0.6); }
+  100% { transform: translate(calc(-50% + var(--dx)), calc(-50% + var(--dy) + 6px)) scale(0.4) rotate(-10deg); opacity: 0; filter: brightness(2.2) blur(3px); }
+}
+/* 파괴: 먼저 붉게 흔들리며 금이 간다 */
+.ghost.destroyed .ghost-body { animation-name: ghostBreak; animation-duration: 1.25s; }
+.ghost.destroyed .ghost-body > .pc { box-shadow: 0 0 0 2px #ff6b5b, 0 0 22px rgba(255, 50, 40, 0.8); }
+@keyframes ghostBreak {
+  0% { transform: translate(-50%, -50%); opacity: 1; filter: brightness(1); }
+  6%, 18% { transform: translate(calc(-50% - 4px), -50%); filter: brightness(1.6) sepia(1) hue-rotate(-40deg) saturate(3); }
+  12%, 24% { transform: translate(calc(-50% + 4px), -50%); }
+  30% { transform: translate(-50%, calc(-50% - 10px)) scale(1.04); filter: brightness(1.2); }
+  82% { transform: translate(calc(-50% + var(--dx)), calc(-50% + var(--dy))) scale(0.58) rotate(-8deg); opacity: 1; filter: brightness(1.3) saturate(0.6); }
+  100% { transform: translate(calc(-50% + var(--dx)), calc(-50% + var(--dy) + 6px)) scale(0.4) rotate(-10deg); opacity: 0; filter: brightness(2.2) blur(3px); }
+}
+.ghost-crack { position: absolute; inset: 0; width: 100%; height: 100%; }
+.ghost-crack path { fill: none; stroke: #ffd2c8; stroke-width: 2; filter: drop-shadow(0 0 3px #ff3b2f); stroke-dasharray: 160; stroke-dashoffset: 160; animation: ghostCrack 0.3s ease-out forwards; animation-delay: var(--gdl, 0ms); }
+@keyframes ghostCrack { to { stroke-dashoffset: 0; } }
+/* 묘지에 닿을 때 보랏빛 혼불 */
+.ghost-land { position: absolute; left: var(--dx); top: var(--dy); width: calc(var(--cw) * 1.6); aspect-ratio: 1; transform: translate(-50%, -50%) scale(0.2); border-radius: 50%; background: radial-gradient(circle, rgba(255, 255, 255, 0.95) 0 8%, rgba(190, 140, 255, 0.85) 22%, rgba(110, 50, 230, 0.4) 45%, transparent 68%); mix-blend-mode: screen; opacity: 0; animation: ghostLand 1.05s ease-out both; animation-delay: var(--gdl, 0ms); }
+.ghost.destroyed .ghost-land { animation-duration: 1.25s; }
+@keyframes ghostLand { 0%, 74% { opacity: 0; transform: translate(-50%, -50%) scale(0.2); } 82% { opacity: 1; transform: translate(-50%, -50%) scale(1); } 100% { opacity: 0; transform: translate(-50%, -80%) scale(1.3); } }
+@media (prefers-reduced-motion: reduce) { .ghost { display: none; } }

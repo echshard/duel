@@ -810,6 +810,10 @@ export class DuelSession {
         const ov = (x: typeof m.from) => ({ ...x, location: x.location | ((x as { overlay_sequence?: number }).overlay_sequence !== undefined ? LOC.OVERLAY : 0) });
         const from = ov(m.from);
         const to = ov(rawTo);
+        if (to.location & LOC.GRAVE && !(from.location & LOC.GRAVE) && m.card) {
+          const reason = Number((m as { reason?: number }).reason ?? 0);
+          this.pushEvent(null, { t: 'toGrave', code: m.card, from: this.ref(m.from), seat: this.seatOf(to.controller), destroyed: (reason & 0x1) !== 0 });
+        }
         if (from.location === to.location && from.controller === to.controller) return;
         if (to.location & (LOC.MZONE) && !(from.location & LOC.MZONE)) return; // 소환 로그가 따로 나온다
         if (from.location & LOC.OVERLAY && to.location & LOC.GRAVE) {

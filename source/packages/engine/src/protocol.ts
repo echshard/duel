@@ -174,7 +174,9 @@ export type DuelEvent =
   | { t: 'phase'; phase: number }
   | { t: 'damage'; seat: Seat; amount: number }
   | { t: 'recover'; seat: Seat; amount: number }
-  | { t: 'reveal'; codes: number[]; seat: Seat; title: string };
+  | { t: 'reveal'; codes: number[]; seat: Seat; title: string }
+  /** 카드가 묘지로 갔다 (묘지는 공개 영역이라 코드도 보낸다). seat = 그 묘지의 주인 */
+  | { t: 'toGrave'; code: number; from: CardRef; seat: Seat; destroyed: boolean };
 
 export type EndReason = 'lp' | 'deckout' | 'surrender' | 'timeout' | 'disconnect' | 'effect' | 'draw';
 

@@ -180,6 +180,7 @@ function MatBanner({ kind, prompt, picks }: { kind: MatKind; prompt: Extract<Pro
   );
 }
 
+ type Ghost = { id: number; code: number; destroyed: boolean; delay: number; x1: number; y1: number; x2: number; y2: number };
 type LevelInfo = { kind: 'synchro' | 'ritual' | 'sum'; cur: number; target: number | null; atLeast: boolean; name: string | null };
 /** 레벨 합계 게이지: 목표 칸 수만큼 칸을 그리고, 고른 레벨만큼 채운다 */
 function LevelGauge({ info }: { info: LevelInfo }) {
@@ -347,6 +348,7 @@ export function DuelScreen({ ctl, onExit, anim = 'normal', autoPlace = false }: 
   const [fx, setFx] = useState<Fx | null>(null);
   const [floats, setFloats] = useState<{ id: number; seat: Seat; text: string; kind: 'dmg' | 'heal' }[]>([]);
   /** 공격 모션: 공격하는 카드가 직접 날아가 부딪힌다 */
+  const [ghosts, setGhosts] = useState<Ghost[]>([]);
   const [lunge, setLunge] = useState<{ id: number; key: string; code: number; x1: number; y1: number; x2: number; y2: number; w: number; def: boolean } | null>(null);
   const [phaseOpen, setPhaseOpen] = useState(false);
   const [logOpen, setLogOpen] = useState(false);
@@ -397,6 +399,7 @@ export function DuelScreen({ ctl, onExit, anim = 'normal', autoPlace = false }: 
     };
     const bossAfter: Fx[] = [];
     let floatDelay = 0;
+    let graveOrder = 0;
     for (const ev of st.events) {
       // 효과음 (연출을 꺼도 소리는 난다)
       if (ev.t === 'summon') {
@@ -428,6 +431,8 @@ export function DuelScreen({ ctl, onExit, anim = 'normal', autoPlace = false }: 
         // 에이스가 끝내기 공격을 할 것 같으면 데미지 계산 때까지 기다렸다가 전용 연출
         if (atk && FINISHERS[atk.code] && speed && lethalNow(st.view, ev.from, ev.to)) pendingFinish.current = { key: refKey(ev.from), code: atk.code, def: isDefense(atk.pos) };
         else showLunge(ev.from, ev.to, atk?.code ?? 0, !!atk && isDefense(atk.pos));
+      } else if (ev.t === 'toGrave') {
+        if (speed) graveFly(ev.code, ev.from, ev.seat, ev.destroyed, graveOrder++);
       } else if (ev.t === 'battle') {
         const p = pendingFinish.current;
         if (p && p.key === refKey(ev.from)) {
@@ -517,6 +522,38 @@ export function DuelScreen({ ctl, onExit, anim = 'normal', autoPlace = false }: 
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, []);
+
+  /** 묘지로 가는 카드: 나온 자리에서 묘지까지 날아가 사라진다 */
+  function graveFly(code: number, from: CardRef, seat: Seat, destroyed: boolean, order: number) {
+    requestAnimationFrame(() => {
+      const arena = arenaRef.current;
+      if (!arena) return;
+      const box = arena.getBoundingClientRect();
+      const l = from.l & ~LOC.OVERLAY;
+      const fromEl =
+        l & (LOC.MZONE | LOC.SZONE | LOC.FZONE | LOC.PZONE)
+          ? arena.querySelector(`[data-ref="${refKey(from.l & LOC.OVERLAY ? { c: from.c, l: LOC.MZONE, s: from.s } : from)}"]`)
+          : l & LOC.HAND
+            ? arena.querySelector(from.c === me ? '.my-hand' : '.opp-hand')
+            : l & LOC.DECK
+              ? arena.querySelector(`[data-pile="${from.c}:deck"]`)
+              : l & LOC.EXTRA
+                ? arena.querySelector(`[data-pile="${from.c}:extra"]`)
+                : null;
+      const toEl = arena.querySelector(`[data-pile="${seat}:grave"]`);
+      const a = fromEl?.getBoundingClientRect();
+      const b = toEl?.getBoundingClientRect();
+      if (!a || !b) return;
+      const id = Math.random();
+      const delay = order * 110;
+      setGhosts((g) => [
+        ...g,
+        { id, code, destroyed, delay, x1: a.left + a.width / 2 - box.left, y1: a.top + a.height / 2 - box.top, x2: b.left + b.width / 2 - box.left, y2: b.top + b.height / 2 - box.top },
+      ]);
+      window.setTimeout(() => sfx.toGrave(destroyed), delay + (destroyed ? 120 : 0));
+      window.setTimeout(() => setGhosts((g) => g.filter((x) => x.id !== id)), delay + 1300);
+    });
+  }
 
   /** 필드를 흔든다 (공격이 꽂힐 때) */
   function shake(big: boolean, delay: number) {
@@ -756,6 +793,7 @@ export function DuelScreen({ ctl, onExit, anim = 'normal', autoPlace = false }: 
         key={which}
         type="button"
         aria-label={`${label} ${count}장`}
+        data-pile={`${seat}:${which}`}
         className={`pile pile-${which}${count ? '' : ' empty'}${has ? ` glow-${prompt?.kind === 'chain' || which === 'extra' ? 'chain' : 'act'}` : ''}${panel?.seat === seat && panel.which === which ? ' open' : ''}`}
         onClick={() => {
           setPanel({ seat, which });
@@ -802,7 +840,7 @@ export function DuelScreen({ ctl, onExit, anim = 'normal', autoPlace = false }: 
     const ban = pileBtn(seat, 'banished', '제외', p.banished.length, p.banished.at(-1));
     const gy = pileBtn(seat, 'grave', '묘지', p.grave.length, p.grave.at(-1));
     const deck = (
-      <div className={`pile pile-deck${p.deck ? '' : ' empty'}`} aria-label={`덱 ${p.deck}장`} key="deck">
+      <div className={`pile pile-deck${p.deck ? '' : ' empty'}`} aria-label={`덱 ${p.deck}장`} key="deck" data-pile={`${seat}:deck`}>
         <span className="pile-slot">{p.deck > 0 ? <span className="deck-stack" /> : <span className="pile-ghost">덱</span>}</span>
         {p.deck > 0 && (
           <span className="pile-tag">
@@ -1029,6 +1067,26 @@ export function DuelScreen({ ctl, onExit, anim = 'normal', autoPlace = false }: 
           </ol>
         )}
 
+        {ghosts.map((g) => (
+          <div
+            key={g.id}
+            className={`ghost${g.destroyed ? ' destroyed' : ''}`}
+            aria-hidden="true"
+            style={{ left: g.x1, top: g.y1, ['--dx' as string]: `${g.x2 - g.x1}px`, ['--dy' as string]: `${g.y2 - g.y1}px`, ['--gdl' as string]: `${g.delay}ms` }}
+          >
+            <div className="ghost-body">
+              <Piece view={{ code: g.code, pos: POS.FACEUP_ATTACK }} size="md" />
+              {g.destroyed && (
+                <svg className="ghost-crack" viewBox="0 0 100 140" preserveAspectRatio="none">
+                  <path d="M50 0 L44 40 L60 70 L42 100 L52 140" />
+                  <path d="M44 40 L10 58" />
+                  <path d="M60 70 L94 82" />
+                </svg>
+              )}
+            </div>
+            <span className="ghost-land" />
+          </div>
+        ))}
         {lunge && (
           <div
             key={lunge.id}
