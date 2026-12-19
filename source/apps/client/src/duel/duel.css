@@ -1271,3 +1271,9 @@ button.pile:hover .pile-slot { transform: translateY(-2px); }
 }
 .fin-bs .fin-crack path { animation-fill-mode: both; }
 .fin-dh .fin-beam { background: linear-gradient(180deg, transparent, #2bff8a 18%, #fff 45%, #fff 55%, #b14bff 82%, transparent); }
+
+/* 듀얼 끝: 진 쪽 카드가 부서진다 */
+.fx-collapse { position: absolute; inset: 0; z-index: 35; pointer-events: none; overflow: visible; }
+.fx-collapse .shard { box-shadow: none !important; }
+.shard-flash { position: absolute; width: 120px; height: 120px; margin: -60px 0 0 -60px; border-radius: 50%; background: radial-gradient(circle, #fff 0 10%, rgba(255, 220, 200, 0.7) 25%, rgba(255, 90, 60, 0.35) 45%, transparent 70%); mix-blend-mode: screen; animation: shardFlash 0.5s ease-out forwards; }
+@keyframes shardFlash { from { transform: scale(0.3); opacity: 1; } to { transform: scale(1.4); opacity: 0; } }

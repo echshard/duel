@@ -191,6 +191,13 @@ export const sfx = {
     tone({ t: t2 + 0.45, f: 140, f2: 55, dur: 0.4, type: 'sine', vol: 0.22 });
     tone({ t: t2 + 0.45, f: midi(50), dur: 0.6, type: 'triangle', vol: 0.05 });
   },
+  /** 카드가 부서짐 (듀얼이 끝날 때) */
+  shatter() {
+    const t = now();
+    noise({ t, dur: 0.25, from: 7000, to: 2000, vol: 0.3, type: 'highpass' });
+    for (let i = 0; i < 4; i++) tone({ t: t + i * 0.03, f: 2400 + Math.random() * 2400, dur: 0.12, type: 'triangle', vol: 0.05 });
+    tone({ t, f: 160, f2: 60, dur: 0.25, type: 'sine', vol: 0.2 });
+  },
   /** 카드를 필드에 놓기 */
   place() {
     noise({ dur: 0.12, from: 2200, to: 600, vol: 0.18, type: 'bandpass', q: 0.8 });

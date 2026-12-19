@@ -78,12 +78,14 @@ type Fx =
   /** 테마 에이스 몬스터 등장 (라이브 일러스트) */
   | { k: 'boss'; code: number; seat: Seat; how: string }
   | { k: 'turn'; turn: number; mine: boolean }
+  /** 듀얼이 끝남: 진 쪽의 필드 → 패 카드가 한 장씩 부서진다 (ms: 이 연출 길이) */
+  | { k: 'collapse'; losers: Seat[]; ms: number }
   /** 테마 에이스의 마무리 공격 */
   | { k: 'finish'; code: number; seat: Seat; style: FinishStyle; from: CardRef; to: CardRef | null }
   | { k: 'negated'; n: number };
 
 const SPEED: Record<AnimSpeed, number> = { normal: 1, fast: 0.45, off: 0 };
-const FX_MS: Record<Fx['k'], number> = { finish: 3600, act: 1700, chain: 1700, resolve: 750, xsummon: 1500, psummon: 2900, boss: 4200, turn: 1200, negated: 900 };
+const FX_MS: Record<Fx['k'], number> = { collapse: 2000, finish: 3600, act: 1700, chain: 1700, resolve: 750, xsummon: 1500, psummon: 2900, boss: 4200, turn: 1200, negated: 900 };
 /** 소환 방법 이름 (에이스 등장 연출의 작은 글씨) */
 const summonWord = (c: Card | undefined, how: string) => {
   if (how === 'pendulum') return '펜듈럼 소환';
@@ -394,6 +396,7 @@ export function DuelScreen({ ctl, onExit, anim = 'normal', autoPlace = false }: 
   // 연출 큐: 한 번에 하나씩 보여 준다
   const fxTimer = useRef<number>(0);
   const lastAct = useRef(0);
+  const collapsed = useRef(false);
   // 끌어서 공격
   const [drag, setDrag] = useState<{ key: string; i: number; direct: boolean; x0: number; y0: number; px: number; py: number; x: number; y: number; moved: boolean; over: string | null } | null>(null);
   const pendingAtk = useRef<string | null>(null);
@@ -409,7 +412,7 @@ export function DuelScreen({ ctl, onExit, anim = 'normal', autoPlace = false }: 
     }
     playing.current = true;
     setFx(next);
-    fxTimer.current = window.setTimeout(playNext, FX_MS[next.k] * speed);
+    fxTimer.current = window.setTimeout(playNext, next.k === 'collapse' ? next.ms : FX_MS[next.k] * speed);
   }, [speed]);
   const bosses = useBosses();
   useEffect(() => preloadBossArt(), []);
@@ -516,6 +519,13 @@ export function DuelScreen({ ctl, onExit, anim = 'normal', autoPlace = false }: 
     }
     queue.current.push(...bossAfter);
     if (queue.current.length > 12) queue.current = queue.current.slice(-12);
+    // 승패가 났으면 (데미지·끝내기 연출 다음에) 진 쪽 카드가 부서지고 나서 결과 화면
+    if (st.result && !collapsed.current && speed) {
+      collapsed.current = true;
+      const losers: Seat[] = st.result.winner === null ? [0, 1] : [(1 - st.result.winner) as Seat];
+      const n = losers.reduce<number>((a, l) => a + st.view.players[l].mzone.filter(Boolean).length + st.view.players[l].szone.filter(Boolean).length + st.view.players[l].hand.length, 0);
+      queue.current.push({ k: 'collapse', losers, ms: 500 + n * 160 + 1100 });
+    }
     if (!playing.current && queue.current.length) playNext();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [st]);
@@ -1334,6 +1344,86 @@ export function DuelScreen({ ctl, onExit, anim = 'normal', autoPlace = false }: 
 }
 
 /* ───────────── 연출 ───────────── */
+/** 진 쪽 카드를 필드부터, 그다음 패를 한 장씩 부순다 */
+function Collapse({ fx, me }: { fx: Extract<Fx, { k: 'collapse' }>; me: Seat }) {
+  const layer = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const host = layer.current;
+    const arena = document.querySelector('.duel .arena');
+    if (!host || !arena) return;
+    const box = host.getBoundingClientRect();
+    const timers: number[] = [];
+    const hidden: HTMLElement[] = [];
+    const targets: HTMLElement[] = [];
+    for (const l of fx.losers) {
+      const field = [...arena.querySelectorAll<HTMLElement>(`.pc[data-ref^="${l}:"]`)].filter((el) => {
+        const r = el.getAttribute('data-ref') ?? '';
+        return /^\d+:(4|8|256|512|0):/.test(r) || r.split(':')[1] === String(LOC.MZONE) || r.split(':')[1] === String(LOC.SZONE);
+      });
+      field.sort((a, b) => a.getBoundingClientRect().left - b.getBoundingClientRect().left);
+      const hand = [...arena.querySelectorAll<HTMLElement>(`${l === me ? '.my-hand' : '.opp-hand'} .pc`)];
+      hand.sort((a, b) => a.getBoundingClientRect().left - b.getBoundingClientRect().left);
+      targets.push(...field, ...hand);
+    }
+    // 조각 모양 (카드를 6조각으로)
+    const shards = [
+      'polygon(0 0, 55% 0, 40% 38%, 0 30%)',
+      'polygon(55% 0, 100% 0, 100% 35%, 40% 38%)',
+      'polygon(0 30%, 40% 38%, 30% 70%, 0 75%)',
+      'polygon(40% 38%, 100% 35%, 100% 68%, 30% 70%)',
+      'polygon(0 75%, 30% 70%, 55% 100%, 0 100%)',
+      'polygon(30% 70%, 100% 68%, 100% 100%, 55% 100%)',
+    ];
+    const dirs = [[-1, -1], [1, -1], [-1, 0], [1, 0], [-1, 1], [1, 1]];
+    targets.forEach((el, i) => {
+      timers.push(
+        window.setTimeout(() => {
+          const r = el.getBoundingClientRect();
+          if (!r.width) return;
+          // 금이 가며 번쩍
+          el.animate([{ filter: 'none' }, { filter: 'brightness(2.2) saturate(0.3)' }], { duration: 140, fill: 'forwards' });
+          window.setTimeout(() => {
+            sfx.shatter();
+            // 카드와 함께 그 칸의 공수판·레벨 표시도 숨긴다
+            const zone = el.closest('.zone');
+            const parts = zone ? [...zone.children].filter((x): x is HTMLElement => x instanceof HTMLElement) : [el];
+            for (const p of parts) {
+              p.style.visibility = 'hidden';
+              hidden.push(p);
+            }
+            shards.forEach((clip, k) => {
+              const c = el.cloneNode(true) as HTMLElement;
+              c.style.cssText += `;position:absolute;left:${r.left - box.left}px;top:${r.top - box.top}px;width:${r.width}px;height:${r.height}px;margin:0;clip-path:${clip};pointer-events:none;visibility:visible;transform:none;`;
+              c.classList.add('shard');
+              host.appendChild(c);
+              const [dx, dy] = dirs[k];
+              const dist = 40 + Math.random() * 50;
+              c.animate(
+                [
+                  { transform: 'translate(0,0) rotate(0deg)', opacity: 1, filter: 'brightness(1.6)' },
+                  { transform: `translate(${dx * dist}px, ${dy * dist + 30}px) rotate(${(Math.random() - 0.5) * 120}deg)`, opacity: 0, filter: 'brightness(1)' },
+                ],
+                { duration: 800, easing: 'cubic-bezier(0.2, 0.7, 0.4, 1)', fill: 'forwards' },
+              );
+            });
+            const flash = document.createElement('span');
+            flash.className = 'shard-flash';
+            flash.style.left = `${r.left - box.left + r.width / 2}px`;
+            flash.style.top = `${r.top - box.top + r.height / 2}px`;
+            host.appendChild(flash);
+          }, 140);
+        }, 300 + i * 160),
+      );
+    });
+    return () => {
+      timers.forEach((t) => window.clearTimeout(t));
+      for (const el of hidden) el.style.visibility = '';
+      host.replaceChildren();
+    };
+  }, [fx, me]);
+  return <div ref={layer} className="fx fx-collapse" aria-hidden="true" />;
+}
+
 function FxLayer({ fx, me, speed, bosses, onSkip }: { fx: Fx | null; me: Seat; speed: number; bosses: Map<number, Boss> | null; onSkip: () => void }) {
   if (!fx) return null;
   const boss = fx.k === 'boss' ? bosses?.get(fx.code) : undefined;
@@ -1379,6 +1469,7 @@ function BossCutIn({ fx, boss, me, onSkip }: { fx: Extract<Fx, { k: 'boss' }>; b
 }
 
 function FxBody({ fx, me }: { fx: Fx; me: Seat }) {
+  if (fx.k === 'collapse') return <Collapse fx={fx} me={me} />;
   if (fx.k === 'psummon')
     return (
       <div className={`fx fx-psummon ${fx.seat === me ? 'mine' : 'theirs'}`}>
