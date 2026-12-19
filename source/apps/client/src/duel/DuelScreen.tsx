@@ -6,7 +6,7 @@ import { CardDetail } from '../components/CardDetail';
 import { LinkMarkers } from '../components/CardFrame';
 import { type Boss, LiveArt, preloadBossArt, useBosses } from '../components/LiveArt';
 import type { DuelController } from './controller';
-import { sfx } from '../audio';
+import { setBgm, sfx } from '../audio';
 import { effectClause } from './effectText';
 import './duel.css';
 
@@ -428,6 +428,8 @@ export function DuelScreen({ ctl, onExit, anim = 'normal', autoPlace = false }: 
     for (const ev of st.events) {
       // 효과음 (연출을 꺼도 소리는 난다)
       if (ev.t === 'summon') {
+        // 에이스나 엑스트라 덱 몬스터가 나오면 배경음을 긴박한 곡으로 (듀얼이 끝날 때까지)
+        if ((bosses?.has(ev.code) && ev.how !== 'flip') || (ev.how === 'special' && isExtraType(cardOf(ev.code)))) setBgm('tense');
         if (bosses?.has(ev.code) && ev.how !== 'flip') sfx.boss();
         else if (ev.how === 'pendulum' || (ev.how === 'special' && isExtraType(cardOf(ev.code)))) sfx.xsummon();
         else sfx.summon();
