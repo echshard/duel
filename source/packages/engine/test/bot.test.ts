@@ -102,3 +102,26 @@ test('봇: DH 스카이블루 · DH 한 장 전개 (가위의 마인 + 버그의
   expect(m).toContain('가위의 마인');
   expect(m).toContain('버그의 마인');
 });
+
+test('봇: DH 시선 한 장 전개 (시선 → 스카이블루 · DH → 같은 필드)', async () => {
+  const brick = '확격보 - 격리';
+  const d = await duel(
+    {
+      hand: ['DH 시선', brick, brick, brick, brick],
+      deck: [
+        'DH 시선', 'DH 시선', '레밍턴 · DH', '레밍턴 · DH', '레밍턴 · DH', '플라워캣 · DH', '플라워캣 · DH', 'DH 리본', 'DH 리본',
+        'DH 시은', 'DH 시은', 'DH 차덕', 'DH 차덕', 'DH 차덕', '마인화', '마인화', '마인화', '스카이블루 · DH', '스카이블루 · DH',
+        'DH 버그', 'DH 리벤지', ...Array(5).fill(F),
+      ],
+      extra: ['DH D 고양이', 'DH D 고양이', 'DH D 가위', 'DH D 가위', '버그의 마인', '버그의 마인', '가위의 마인', '가위의 마인'],
+    },
+    { deck: Array(20).fill(F) },
+    { first: 0 },
+  );
+  botTurn(d, 0, !!process.env.BOT_TRACE);
+  expect(d.s.errors.filter((e) => !e.includes('c0.lua'))).toEqual([]);
+  const m = d.names(0, 'mzone');
+  if (process.env.BOT_TRACE) console.log('FIELD', m);
+  expect(m).toContain('가위의 마인');
+  expect(m).toContain('버그의 마인');
+});

@@ -479,6 +479,12 @@ export function botAnswer({ prompt: p, view, cards, mem }: BotInput): Answer {
       let first = SEARCH_PICK[name(mem.lastCode)] ?? [];
       // 시선 ④(제외되었을 때): 레밍턴은 이미 썼으니 차덕 → 마인화 서치로 잇는다
       if (name(mem.lastCode) === D.sight && (mine.grave.some((c) => name(c.code) === D.rem) || onField(D.rem) || inHand(D.rem))) first = [D.chaduk, D.sieun, D.rem];
+      // 시선으로 시작했는데 스카이블루 · DH가 아직 없으면: 스카이블루 · DH를 가져와 일반 소환부터
+      const skySeen = onField(D.sky) || inHand(D.sky) || mine.grave.some((c) => name(c.code) === D.sky) || mine.banished.some((c) => name(c.code) === D.sky);
+      if (name(mem.lastCode) === D.sight && !skySeen) first = [D.sky, ...first];
+      // 시선을 이미 발동했으면 (1턴에 1장) 스카이블루 ①은 시선 대신 레밍턴을 가져온다
+      const sightUsed = mine.szone.some((c) => c && name(c.code) === D.sight) || mine.grave.some((c) => name(c.code) === D.sight);
+      if (name(mem.lastCode) === D.sky && sightUsed) first = [D.rem, ...first.filter((n) => n !== D.sight && n !== D.rem)];
       const want = [...first, ...DH_WANTS, ...searchWants()];
       const score = (k: number) => {
         const i = want.indexOf(name(list[k].code));
