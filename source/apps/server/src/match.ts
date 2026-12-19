@@ -335,13 +335,13 @@ export class Match {
   }
 }
 
-/** 화면의 체인 연출(보통 속도) 길이를 어림한다: 발동 2.1초, 처리 1.6초 + 걷힘 1.5초 */
+/** 화면의 체인 연출(보통 속도) 길이를 어림한다: 발동 1.7초, 처리 1.28초 + 걷힘 1.2초 */
 export function chainShowMs(events: readonly { t: string }[]): number {
   let ms = 0;
   for (const e of events) {
-    if (e.t === 'activate') ms += 2100;
-    else if (e.t === 'solving') ms += 1600;
-    else if (e.t === 'solved') ms += 1500;
+    if (e.t === 'activate') ms += 1700;
+    else if (e.t === 'solving') ms += 1280;
+    else if (e.t === 'solved') ms += 1200;
   }
   return Math.min(15_000, ms);
 }

@@ -1403,3 +1403,29 @@ button.pile:hover .pile-slot { transform: translateY(-2px); }
   .zone.theirs-z > .pc.def, .zone.theirs-z > .pc.def:not(.static):hover { transform: rotate(270deg) scale(0.76); }
 }
 .lunge-body.theirs > .pc { rotate: 180deg; }
+
+/* ───────── 드로우: 덱에서 패로 (내 카드는 날아가며 앞면으로) ───────── */
+.draw-fly { position: absolute; width: 0; height: 0; z-index: 20; pointer-events: none; }
+.df-card { position: absolute; left: 0; top: 0; transform-style: preserve-3d; animation: drawArc 0.62s cubic-bezier(0.3, 0.7, 0.3, 1) var(--ddl, 0ms) both; }
+.df-back, .df-front { position: absolute; left: 0; top: 0; transform: translate(-50%, -50%); backface-visibility: hidden; }
+.df-back .pc, .df-front .pc { --w: calc(var(--cw) * 1.0); box-shadow: 0 10px 24px rgba(0, 0, 0, 0.55); }
+.draw-fly.mine .df-front { transform: translate(-50%, -50%) rotateY(180deg); }
+.draw-fly.mine .df-front .pc { box-shadow: 0 0 0 2px var(--me), 0 0 22px rgba(82, 211, 223, 0.6), 0 10px 24px rgba(0, 0, 0, 0.55); }
+.draw-fly.mine .df-card { animation-name: drawArcFlip; }
+@keyframes drawArc {
+  0% { opacity: 0; transform: translate(0, 0) scale(0.9); }
+  12% { opacity: 1; }
+  55% { transform: translate(calc(var(--dx) * 0.5), calc(var(--dy) * 0.5 - 40px)) scale(1.1) rotate(-4deg); }
+  100% { opacity: 1; transform: translate(var(--dx), var(--dy)) scale(1) rotate(0deg); }
+}
+@keyframes drawArcFlip {
+  0% { opacity: 0; transform: translate(0, 0) scale(0.9) rotateY(0deg); }
+  12% { opacity: 1; }
+  55% { transform: translate(calc(var(--dx) * 0.55), calc(var(--dy) * 0.55 - 70px)) scale(1.45) rotateY(180deg); }
+  80% { transform: translate(calc(var(--dx) * 0.9), calc(var(--dy) * 0.9 - 14px)) scale(1.12) rotateY(180deg); }
+  100% { opacity: 1; transform: translate(var(--dx), var(--dy)) scale(1) rotateY(180deg); }
+}
+/* 날아오는 동안 그 패 자리는 비워 두었다가, 도착하면 살짝 튀며 나타난다 */
+.hand-slot.incoming > .pc, .opp-slot.incoming > .pc { animation: drawLand 0.3s ease-out var(--dd, 0ms) both; }
+@keyframes drawLand { 0% { opacity: 0; transform: translateY(-10px) scale(1.06); } 100% { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .df-card { animation: none; display: none; } .hand-slot.incoming > .pc, .opp-slot.incoming > .pc { animation: none; } }

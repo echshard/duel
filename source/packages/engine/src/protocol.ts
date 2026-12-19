@@ -174,6 +174,8 @@ export type DuelEvent =
   | { t: 'chainEnd' }
   | { t: 'summon'; code: number; seat: Seat; how: 'normal' | 'special' | 'flip' | 'pendulum' }
   | { t: 'turn'; turn: number; seat: Seat }
+  /** 드로우. codes는 드로우한 사람에게만 보이고 상대에게는 0 */
+  | { t: 'draw'; seat: Seat; codes: number[] }
   /** 표시 형식이 바뀜 (공격 받아 뒤집힌 경우 포함). to: 'def' 수비 / 'atk' 공격, flip: 뒷면에서 앞면으로 */
   | { t: 'pos'; ref: CardRef; seat: Seat; to: 'atk' | 'def'; flip: boolean }
   | { t: 'phase'; phase: number }

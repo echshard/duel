@@ -94,7 +94,7 @@ type FxBody =
   | { k: 'negated'; n: number };
 
 const SPEED: Record<AnimSpeed, number> = { normal: 1, fast: 0.45, off: 0 };
-const FX_MS: Record<Fx['k'], number> = { collapse: 2000, finish: 3600, act: 2100, chain: 2100, resolve: 1600, resolved: 1500, xsummon: 1500, psummon: 2900, boss: 4200, turn: 1200, negated: 900 };
+const FX_MS: Record<Fx['k'], number> = { collapse: 2000, finish: 3600, act: 1700, chain: 1700, resolve: 1280, resolved: 1200, xsummon: 1500, psummon: 2900, boss: 4200, turn: 1200, negated: 900 };
 /** 소환 방법 이름 (에이스 등장 연출의 작은 글씨) */
 const summonWord = (c: Card | undefined, how: string) => {
   if (how === 'pendulum') return '펜듈럼 소환';
@@ -397,6 +397,9 @@ export function DuelScreen({ ctl, onExit, anim = 'normal', autoPlace = false }: 
   const [floats, setFloats] = useState<{ id: number; seat: Seat; text: string; kind: 'dmg' | 'heal' }[]>([]);
   /** 공격 모션: 공격하는 카드가 직접 날아가 부딪힌다 */
   const [ghosts, setGhosts] = useState<Ghost[]>([]);
+  // 드로우: 덱에서 패로 날아가는 카드, 그리고 도착할 때까지 숨겨 둘 패 자리
+  const [draws, setDraws] = useState<{ id: number; code: number; mine: boolean; x1: number; y1: number; x2: number; y2: number; delay: number }[]>([]);
+  const [incoming, setIncoming] = useState<{ seat: Seat; from: number; until: number; base: number }[]>([]);
   // 표시 형식이 바뀔 때 카드 위에 잠깐 뜨는 방패 / 칼
   const [pops, setPops] = useState<{ id: number; to: 'atk' | 'def'; x: number; y: number; mine: boolean }[]>([]);
   const [lunge, setLunge] = useState<{ id: number; key: string; code: number; x1: number; y1: number; x2: number; y2: number; w: number; def: boolean } | null>(null);
@@ -464,6 +467,7 @@ export function DuelScreen({ ctl, onExit, anim = 'normal', autoPlace = false }: 
     let floatDelay = 0;
     let graveOrder = 0;
     let sawAttack = false;
+    let drawOrder = 0;
     for (const ev of st.events) {
       // 효과음 (연출을 꺼도 소리는 난다)
       if (ev.t === 'summon') {
@@ -498,6 +502,16 @@ export function DuelScreen({ ctl, onExit, anim = 'normal', autoPlace = false }: 
         // 에이스가 끝내기 공격을 할 것 같으면 데미지 계산 때까지 기다렸다가 전용 연출
         if (atk && FINISHERS[atk.code] && speed && lethalNow(st.view, ev.from, ev.to)) pendingFinish.current = { key: refKey(ev.from), code: atk.code, def: isDefense(atk.pos) };
         else showLunge(ev.from, ev.to, atk?.code ?? 0, !!atk && isDefense(atk.pos));
+      } else if (ev.t === 'draw') {
+        const e = ev;
+        if (!speed) sfx.draw(e.seat === me);
+        else {
+          const handLen = (st.view.players[e.seat].hand.length);
+          const k = drawOrder++;
+          const go = () => drawFly(e.seat, e.codes, handLen, solvingRun.current ? 0 : k);
+          if (solvingRun.current) solvingRun.current.push(go);
+          else go();
+        }
       } else if (ev.t === 'pos') {
         const e = ev;
         if (!speed) e.to === 'def' ? sfx.guard() : sfx.blade();
@@ -642,6 +656,45 @@ export function DuelScreen({ ctl, onExit, anim = 'normal', autoPlace = false }: 
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, []);
+
+  /** 드로우: 덱에서 한 장씩 패의 제자리로 날아간다. 내 카드는 날아가며 앞면으로 뒤집힌다 */
+  function drawFly(seat: Seat, codes: number[], handLen: number, order: number) {
+    const n = codes.length;
+    const from = Math.max(0, handLen - n);
+    const base = order * 140;
+    setIncoming((x) => [...x.filter((y) => y.seat !== seat), { seat, from, until: handLen, base }]);
+    requestAnimationFrame(() => {
+      const arena = arenaRef.current;
+      const deck = arena?.querySelector(`[data-pile="${seat}:deck"]`);
+      if (!arena || !deck) return;
+      const box = arena.getBoundingClientRect();
+      const a = deck.getBoundingClientRect();
+      const slots = arena.querySelectorAll(seat === me ? '.my-hand .hand-slot' : '.opp-hand .opp-slot');
+      const hand = arena.querySelector(seat === me ? '.my-hand' : '.opp-hand')?.getBoundingClientRect();
+      const items = codes.map((code, k) => {
+        const r = slots[from + k]?.getBoundingClientRect() ?? hand;
+        const delay = base + k * 140;
+        window.setTimeout(() => sfx.draw(seat === me), delay);
+        return {
+          id: Math.random(),
+          code,
+          mine: seat === me,
+          delay,
+          x1: a.left + a.width / 2 - box.left,
+          y1: a.top + a.height / 2 - box.top,
+          x2: r ? r.left + r.width / 2 - box.left : a.left - box.left,
+          y2: r ? r.top + r.height / 2 - box.top : a.top - box.top,
+        };
+      });
+      setDraws((d) => [...d, ...items]);
+      const end = base + n * 140 + 760;
+      window.setTimeout(() => {
+        const ids = new Set(items.map((i) => i.id));
+        setDraws((d) => d.filter((x) => !ids.has(x.id)));
+        setIncoming((x) => x.filter((y) => !(y.seat === seat && y.from === from)));
+      }, end);
+    });
+  }
 
   /** 표시 형식 변경: 그 카드 위에 방패(수비) 또는 칼(공격)이 소리와 함께 뜬다 */
   function posPop(ref: CardRef, to: 'atk' | 'def', seat: Seat) {
@@ -1151,6 +1204,12 @@ export function DuelScreen({ ctl, onExit, anim = 'normal', autoPlace = false }: 
     );
   };
 
+  const incomingOf = (seat: Seat, i: number) => incoming.find((x) => x.seat === seat && i >= x.from && i < x.until);
+  const incomingAt = (seat: Seat, i: number) => (incomingOf(seat, i) ? ' incoming' : '');
+  const incomingDelay = (seat: Seat, i: number) => {
+    const x = incomingOf(seat, i);
+    return x ? x.base + (i - x.from) * 140 + 560 : 0;
+  };
   const canPhase = !chainBusy && (prompt?.kind === 'idle' || prompt?.kind === 'battle');
   const ringTotal = s.clock ? s.clock.max / 1000 : prompt && (prompt.kind === 'idle' || prompt.kind === 'battle') ? 90 : 30;
   const oppAway = s.away?.[opp] ?? null;
@@ -1216,7 +1275,7 @@ export function DuelScreen({ ctl, onExit, anim = 'normal', autoPlace = false }: 
       <div className="arena" ref={arenaRef} onClick={() => setPhaseOpen(false)}>
         <div className="opp-hand" aria-label={`상대 패 ${P[opp].hand.length}장`}>
           {P[opp].hand.map((c, i) => (
-            <div key={i} className="opp-slot" style={{ ['--i' as string]: i - (P[opp].hand.length - 1) / 2 }}>
+            <div key={i} className={`opp-slot${incomingAt(opp, i)}`} style={{ ['--i' as string]: i - (P[opp].hand.length - 1) / 2, ['--dd' as string]: `${incomingDelay(opp, i)}ms` }}>
               <Piece view={c} size="hand" onHover={() => c.code && setDetail(c.code)} />
             </div>
           ))}
@@ -1252,7 +1311,7 @@ export function DuelScreen({ ctl, onExit, anim = 'normal', autoPlace = false }: 
             const k = refKey(ref);
             const mid = (P[me].hand.length - 1) / 2;
             return (
-              <div key={i} className="hand-slot" style={{ ['--i' as string]: i - mid }}>
+              <div key={i} className={`hand-slot${incomingAt(me, i)}`} style={{ ['--i' as string]: i - mid, ['--dd' as string]: `${incomingDelay(me, i)}ms` }}>
                 <Piece view={c} size="hand" dataRef={k} glow={glowFor(k)} selected={dock !== null && 'key' in dock && dock.key === k} flash={flashKeys.includes(k)} onHover={() => c.code && setDetail(c.code)} onClick={() => clickCard(ref, c.code)} />
               </div>
             );
@@ -1333,6 +1392,20 @@ export function DuelScreen({ ctl, onExit, anim = 'normal', autoPlace = false }: 
             <line x1={drag.x0} y1={drag.y0} x2={drag.x} y2={drag.y} markerEnd="url(#atk-head)" />
           </svg>
         )}
+        {draws.map((d) => (
+          <div key={d.id} className={`draw-fly${d.mine ? ' mine' : ''}`} aria-hidden="true" style={{ left: d.x1, top: d.y1, ['--dx' as string]: `${d.x2 - d.x1}px`, ['--dy' as string]: `${d.y2 - d.y1}px`, ['--ddl' as string]: `${d.delay}ms` }}>
+            <div className="df-card">
+              <div className="df-back">
+                <Piece view={{ code: 0, pos: POS.FACEDOWN_DEFENSE }} size="md" />
+              </div>
+              {d.mine && d.code ? (
+                <div className="df-front">
+                  <Piece view={{ code: d.code, pos: POS.FACEUP_ATTACK }} size="md" />
+                </div>
+              ) : null}
+            </div>
+          </div>
+        ))}
         {pops.map((p) => (
           <span key={p.id} className={`pos-pop ${p.to} ${p.mine ? 'mine' : 'theirs'}`} style={{ left: p.x, top: p.y }} aria-hidden="true">
             {p.to === 'def' ? (

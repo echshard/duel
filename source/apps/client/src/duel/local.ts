@@ -76,7 +76,10 @@ export async function createLocalDuel(opts: LocalOptions): Promise<DuelControlle
 
   let saved = false;
   const rebuild = () => {
-    state = { mode: 'local', seat, names: opts.names, st: session.stateFor(seat), cover, error };
+    const st = session.stateFor(seat);
+    // 화면이 아직 붙기 전이면 (처음 드로우 등) 지난 사건을 버리지 않고 이어 붙인다
+    if (listeners.size === 0 && state?.st && state.seat === seat) st.events = [...state.st.events, ...st.events];
+    state = { mode: 'local', seat, names: opts.names, st, cover, error };
     // 끝나면 리플레이로 저장 (한 번만)
     if (session.ended && !saved) {
       saved = true;
@@ -101,7 +104,7 @@ export async function createLocalDuel(opts: LocalOptions): Promise<DuelControlle
     listeners.forEach((f) => f());
   };
   rebuild();
-  if (cpu !== undefined) window.setTimeout(() => afterChange(), 0);
+  if (cpu !== undefined && session.currentPrompt?.player === cpu) window.setTimeout(() => scheduleBot(), 0);
 
   const afterChange = () => {
     const next = session.currentPrompt?.player;

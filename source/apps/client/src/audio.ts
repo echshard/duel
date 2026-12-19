@@ -225,8 +225,12 @@ export const sfx = {
     noise({ dur: 0.12, from: 2200, to: 600, vol: 0.18, type: 'bandpass', q: 0.8 });
     tone({ f: 180, f2: 90, dur: 0.12, type: 'sine', vol: 0.22 });
   },
-  draw() {
-    noise({ dur: 0.18, from: 900, to: 4000, vol: 0.12, type: 'bandpass', q: 1.4 });
+  /** 드로우: 덱에서 카드를 뽑아 휙 넘기는 소리 (mine이면 끝에 맑은 소리) */
+  draw(mine = true) {
+    const t = now();
+    noise({ t, dur: 0.22, from: 700, to: 5200, vol: 0.2, type: 'bandpass', q: 1.2, a: 0.05 });
+    noise({ t: t + 0.16, dur: 0.08, from: 3000, to: 1500, vol: 0.14, type: 'bandpass', q: 2 });
+    if (mine) tone({ t: t + 0.2, f: 1568, f2: 2093, dur: 0.16, type: 'sine', vol: 0.06 });
   },
   /** 일반·특수 소환 */
   summon() {

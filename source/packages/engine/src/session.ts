@@ -773,6 +773,11 @@ export class DuelSession {
           if (mine) return `드로우: ${m.drawn.map((d) => this.name(d.code)).join(', ')}`;
           return `상대가 ${m.drawn.length}장 드로우`;
         }, 'move');
+        for (const v of [0, 1] as Seat[]) {
+          const seat = this.seatOf(m.player);
+          // 앞면으로 드로우하는 카드(공개)가 아니면 상대에게는 코드를 숨긴다
+          this.pushEvent(v, { t: 'draw', seat, codes: m.drawn.map((d) => (seat === v || d.position & (POS.FACEUP_ATTACK | POS.FACEUP_DEFENSE) ? d.code : 0)) });
+        }
         return;
       case OcgMessageType.SUMMONING:
         this.pushEvent(null, { t: 'summon', code: m.code, seat: this.seatOf(m.controller), how: 'normal' });
