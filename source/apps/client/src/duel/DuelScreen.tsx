@@ -405,7 +405,7 @@ export function DuelScreen({ ctl, onExit, anim = 'normal', autoPlace = false }: 
   /** 공격 모션: 공격하는 카드가 직접 날아가 부딪힌다 */
   const [ghosts, setGhosts] = useState<Ghost[]>([]);
   // 드로우: 덱에서 패로 날아가는 카드, 그리고 도착할 때까지 숨겨 둘 패 자리
-  const [draws, setDraws] = useState<{ id: number; code: number; mine: boolean; x1: number; y1: number; x2: number; y2: number; delay: number }[]>([]);
+  const [draws, setDraws] = useState<{ id: number; code: number; mine: boolean; x1: number; y1: number; x2: number; y2: number; delay: number; w: number; s0: number }[]>([]);
   const [incoming, setIncoming] = useState<{ seat: Seat; from: number; until: number; base: number; wait?: boolean }[]>([]);
   // 표시 형식이 바뀔 때 카드 위에 잠깐 뜨는 방패 / 칼
   const [pops, setPops] = useState<{ id: number; to: 'atk' | 'def'; x: number; y: number; mine: boolean }[]>([]);
@@ -721,11 +721,15 @@ export function DuelScreen({ ctl, onExit, anim = 'normal', autoPlace = false }: 
         const r = slots[from + k]?.getBoundingClientRect() ?? hand;
         const delay = base + k * 140;
         window.setTimeout(() => sfx.draw(seat === me), delay);
+        // 날아가는 카드는 패 카드 크기로 그리고, 덱 크기에서 시작해 커지며 날아간다
+        const w = (slots[from + k]?.querySelector('.pc') as HTMLElement | null)?.getBoundingClientRect().width ?? a.width;
         return {
           id: Math.random(),
           code,
           mine: seat === me,
           delay,
+          w,
+          s0: Math.min(1, a.width / Math.max(1, w)),
           x1: a.left + a.width / 2 - box.left,
           y1: a.top + a.height / 2 - box.top,
           x2: r ? r.left + r.width / 2 - box.left : a.left - box.left,
@@ -1257,7 +1261,7 @@ export function DuelScreen({ ctl, onExit, anim = 'normal', autoPlace = false }: 
   };
   const incomingDelay = (seat: Seat, i: number) => {
     const x = incomingOf(seat, i);
-    return x ? x.base + (i - x.from) * 140 + 560 : 0;
+    return x ? x.base + (i - x.from) * 140 + (seat === me ? 650 : 580) : 0;
   };
   const canPhase = !chainBusy && (prompt?.kind === 'idle' || prompt?.kind === 'battle');
   const ringTotal = s.clock ? s.clock.max / 1000 : prompt && (prompt.kind === 'idle' || prompt.kind === 'battle') ? 90 : 30;
@@ -1442,7 +1446,7 @@ export function DuelScreen({ ctl, onExit, anim = 'normal', autoPlace = false }: 
           </svg>
         )}
         {draws.map((d) => (
-          <div key={d.id} className={`draw-fly${d.mine ? ' mine' : ''}`} aria-hidden="true" style={{ left: d.x1, top: d.y1, ['--dx' as string]: `${d.x2 - d.x1}px`, ['--dy' as string]: `${d.y2 - d.y1}px`, ['--ddl' as string]: `${d.delay}ms` }}>
+          <div key={d.id} className={`draw-fly${d.mine ? ' mine' : ''}`} aria-hidden="true" style={{ left: d.x1, top: d.y1, ['--dx' as string]: `${d.x2 - d.x1}px`, ['--dy' as string]: `${d.y2 - d.y1}px`, ['--ddl' as string]: `${d.delay}ms`, ['--gw' as string]: `${d.w}px`, ['--s0' as string]: d.s0 }}>
             <div className="df-card">
               <Piece view={d.mine && d.code ? { code: d.code, pos: POS.FACEUP_ATTACK } : { code: 0, pos: POS.FACEDOWN_ATTACK }} size="md" />
             </div>

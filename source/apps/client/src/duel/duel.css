@@ -1404,28 +1404,32 @@ button.pile:hover .pile-slot { transform: translateY(-2px); }
 }
 .lunge-body.theirs > .pc { rotate: 180deg; }
 
-/* ───────── 드로우: 덱에서 패로. 내 카드는 앞면 세로로, 상대 카드는 뒷면 세로(거꾸로)로 ───────── */
+/* ───────── 드로우: 덱에서 패로. 내 카드는 앞면 세로로, 상대 카드는 뒷면 세로(거꾸로)로 ─────────
+   패 카드 크기로 그려서 덱 크기(--s0)에서 시작해 날아가고, 도착하는 순간 사라지며 패의 진짜 카드가 그 자리에 나타난다 */
 .draw-fly { position: absolute; width: 0; height: 0; z-index: 20; pointer-events: none; }
 .df-card { position: absolute; left: 0; top: 0; animation: drawArc 0.62s cubic-bezier(0.3, 0.7, 0.3, 1) var(--ddl, 0ms) both; }
-.df-card > .pc { position: absolute; left: 0; top: 0; transform: translate(-50%, -50%); --w: calc(var(--cw) * 1.0); box-shadow: 0 10px 24px rgba(0, 0, 0, 0.55); }
+.df-card > .pc { position: absolute; left: 0; top: 0; transform: translate(-50%, -50%); --w: var(--gw, calc(var(--cw) * 1.0)); box-shadow: 0 10px 24px rgba(0, 0, 0, 0.55); }
 .draw-fly:not(.mine) .df-card > .pc { transform: translate(-50%, -50%) rotate(180deg); }
 .draw-fly.mine .df-card > .pc { box-shadow: 0 0 0 2px var(--me), 0 0 22px rgba(82, 211, 223, 0.6), 0 10px 24px rgba(0, 0, 0, 0.55); }
 .draw-fly.mine .df-card { animation-name: drawArcMine; animation-duration: 0.7s; }
 @keyframes drawArc {
-  0% { opacity: 0; transform: translate(0, 0) scale(0.9); }
-  12% { opacity: 1; }
-  55% { transform: translate(calc(var(--dx) * 0.5), calc(var(--dy) * 0.5 - 30px)) scale(1.05); }
-  100% { opacity: 1; transform: translate(var(--dx), var(--dy)) scale(1); }
+  0% { opacity: 0; transform: translate(0, 0) scale(var(--s0, 1)); }
+  10% { opacity: 1; }
+  55% { transform: translate(calc(var(--dx) * 0.5), calc(var(--dy) * 0.5 - 30px)) scale(1.04); }
+  92% { opacity: 1; transform: translate(var(--dx), var(--dy)) scale(1); }
+  100% { opacity: 0; transform: translate(var(--dx), var(--dy)) scale(1); }
 }
 @keyframes drawArcMine {
-  0% { opacity: 0; transform: translate(0, 0) scale(0.85); }
-  12% { opacity: 1; }
-  55% { transform: translate(calc(var(--dx) * 0.55), calc(var(--dy) * 0.55 - 60px)) scale(1.4); }
-  80% { transform: translate(calc(var(--dx) * 0.9), calc(var(--dy) * 0.9 - 12px)) scale(1.1); }
-  100% { opacity: 1; transform: translate(var(--dx), var(--dy)) scale(1); }
+  0% { opacity: 0; transform: translate(0, 0) scale(var(--s0, 1)); }
+  10% { opacity: 1; }
+  50% { transform: translate(calc(var(--dx) * 0.55), calc(var(--dy) * 0.55 - 60px)) scale(var(--sm, 1.3)); }
+  78% { transform: translate(calc(var(--dx) * 0.92), calc(var(--dy) * 0.92 - 10px)) scale(1.06); }
+  93% { opacity: 1; transform: translate(var(--dx), var(--dy)) scale(1); }
+  100% { opacity: 0; transform: translate(var(--dx), var(--dy)) scale(1); }
 }
 /* 날아오는 동안 그 패 자리는 비워 두었다가, 도착하면 살짝 튀며 나타난다 */
 .hand-slot.incoming.wait > .pc, .opp-slot.incoming.wait > .pc { opacity: 0; animation: none; }
-.hand-slot.incoming > .pc, .opp-slot.incoming > .pc { animation: drawLand 0.3s ease-out var(--dd, 0ms) both; }
-@keyframes drawLand { 0% { opacity: 0; transform: translateY(-10px) scale(1.06); } 100% { opacity: 1; transform: none; } }
+.hand-slot.incoming > .pc, .opp-slot.incoming > .pc { animation: drawLand 0.08s linear var(--dd, 0ms) both; }
+@keyframes drawLand { 0% { opacity: 0; } 100% { opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .df-card { animation: none; display: none; } .hand-slot.incoming > .pc, .opp-slot.incoming > .pc { animation: none; } }
+@media (max-width: 760px) { .draw-fly { --sm: 1.06; } }
