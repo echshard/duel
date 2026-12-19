@@ -810,9 +810,15 @@ export class DuelSession {
         const ov = (x: typeof m.from) => ({ ...x, location: x.location | ((x as { overlay_sequence?: number }).overlay_sequence !== undefined ? LOC.OVERLAY : 0) });
         const from = ov(m.from);
         const to = ov(rawTo);
-        if (to.location & LOC.GRAVE && !(from.location & LOC.GRAVE) && m.card) {
-          const reason = Number((m as { reason?: number }).reason ?? 0);
-          this.pushEvent(null, { t: 'toGrave', code: m.card, from: this.ref(m.from), seat: this.seatOf(to.controller), destroyed: (reason & 0x1) !== 0 });
+        {
+          const faceUp = !(to.position & (POS.FACEDOWN_ATTACK | POS.FACEDOWN_DEFENSE));
+          const pile = to.location & LOC.GRAVE ? 'grave' : to.location & LOC.REMOVED ? 'banished' : to.location & LOC.EXTRA && faceUp ? 'extra' : null;
+          const fromPile = from.location & (LOC.GRAVE | LOC.REMOVED | LOC.EXTRA);
+          // 필드·패·덱·엑시즈 소재에서 묘지/제외/엑스트라 덱(앞면)으로 갈 때만
+          if (pile && !fromPile && m.card) {
+            const reason = Number(m.reason ?? 0);
+            this.pushEvent(null, { t: 'toGrave', code: pile === 'banished' && !faceUp ? 0 : m.card, from: this.ref(m.from), seat: this.seatOf(to.controller), destroyed: (reason & 0x1) !== 0, pile });
+          }
         }
         if (from.location === to.location && from.controller === to.controller) return;
         if (to.location & (LOC.MZONE) && !(from.location & LOC.MZONE)) return; // 소환 로그가 따로 나온다
@@ -867,7 +873,7 @@ export class DuelSession {
         return;
       }
       case OcgMessageType.BATTLE: {
-        this.pushEvent(null, { t: 'battle', from: this.ref(m.card), to: m.target ? this.ref(m.target) : null });
+        this.pushEvent(null, { t: 'battle', from: this.ref(m.card), to: m.target && m.target.location ? this.ref(m.target) : null });
         return;
       }
       case OcgMessageType.EQUIP:

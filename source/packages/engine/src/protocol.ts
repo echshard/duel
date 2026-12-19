@@ -175,8 +175,8 @@ export type DuelEvent =
   | { t: 'damage'; seat: Seat; amount: number }
   | { t: 'recover'; seat: Seat; amount: number }
   | { t: 'reveal'; codes: number[]; seat: Seat; title: string }
-  /** 카드가 묘지로 갔다 (묘지는 공개 영역이라 코드도 보낸다). seat = 그 묘지의 주인 */
-  | { t: 'toGrave'; code: number; from: CardRef; seat: Seat; destroyed: boolean };
+  /** 카드가 묘지 / 제외 / 엑스트라 덱(앞면)으로 갔다. seat = 그 더미의 주인. 뒷면 제외는 code 0 */
+  | { t: 'toGrave'; code: number; from: CardRef; seat: Seat; destroyed: boolean; pile: 'grave' | 'banished' | 'extra' };
 
 export type EndReason = 'lp' | 'deckout' | 'surrender' | 'timeout' | 'disconnect' | 'effect' | 'draw';
 

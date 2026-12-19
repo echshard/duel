@@ -79,7 +79,7 @@ type Fx =
   | { k: 'boss'; code: number; seat: Seat; how: string }
   | { k: 'turn'; turn: number; mine: boolean }
   /** 테마 에이스의 마무리 공격 */
-  | { k: 'finish'; code: number; seat: Seat; style: FinishStyle }
+  | { k: 'finish'; code: number; seat: Seat; style: FinishStyle; from: CardRef; to: CardRef | null }
   | { k: 'negated'; n: number };
 
 const SPEED: Record<AnimSpeed, number> = { normal: 1, fast: 0.45, off: 0 };
@@ -201,7 +201,7 @@ function MatBanner({ kind, prompt, picks, target, view }: { kind: MatKind; promp
   );
 }
 
- type Ghost = { id: number; code: number; destroyed: boolean; delay: number; x1: number; y1: number; x2: number; y2: number };
+ type Ghost = { id: number; code: number; destroyed: boolean; pile: 'grave' | 'banished' | 'extra'; delay: number; x1: number; y1: number; x2: number; y2: number };
 type LevelInfo = { kind: 'synchro' | 'ritual' | 'sum'; cur: number; target: number | null; atLeast: boolean; name: string | null };
 /** 레벨 합계 게이지: 목표 칸 수만큼 칸을 그리고, 고른 레벨만큼 채운다 */
 function LevelGauge({ info }: { info: LevelInfo }) {
@@ -394,6 +394,10 @@ export function DuelScreen({ ctl, onExit, anim = 'normal', autoPlace = false }: 
   // 연출 큐: 한 번에 하나씩 보여 준다
   const fxTimer = useRef<number>(0);
   const lastAct = useRef(0);
+  // 끌어서 공격
+  const [drag, setDrag] = useState<{ key: string; i: number; direct: boolean; x0: number; y0: number; px: number; py: number; x: number; y: number; moved: boolean; over: string | null } | null>(null);
+  const pendingAtk = useRef<string | null>(null);
+  const suppressClick = useRef(false);
   const pendingFinish = useRef<{ key: string; code: number; def: boolean } | null>(null);
   const playNext = useCallback(() => {
     window.clearTimeout(fxTimer.current);
@@ -453,7 +457,7 @@ export function DuelScreen({ ctl, onExit, anim = 'normal', autoPlace = false }: 
         if (atk && FINISHERS[atk.code] && speed && lethalNow(st.view, ev.from, ev.to)) pendingFinish.current = { key: refKey(ev.from), code: atk.code, def: isDefense(atk.pos) };
         else showLunge(ev.from, ev.to, atk?.code ?? 0, !!atk && isDefense(atk.pos));
       } else if (ev.t === 'toGrave') {
-        if (speed) graveFly(ev.code, ev.from, ev.seat, ev.destroyed, graveOrder++);
+        if (speed) graveFly(ev.code, ev.from, ev.seat, ev.destroyed, graveOrder++, ev.pile ?? 'grave');
       } else if (ev.t === 'battle') {
         const p = pendingFinish.current;
         if (p && p.key === refKey(ev.from)) {
@@ -462,7 +466,7 @@ export function DuelScreen({ ctl, onExit, anim = 'normal', autoPlace = false }: 
           const hit = later.some((e) => e.t === 'damage' && e.seat !== ev.from.c);
           const lethal = hit ? !!st.result && st.result.winner === ev.from.c : lethalNow(st.view, ev.from, ev.to);
           if (lethal) {
-            queue.current.push({ k: 'finish', code: p.code, seat: ev.from.c, style: FINISHERS[p.code] });
+            queue.current.push({ k: 'finish', code: p.code, seat: ev.from.c, style: FINISHERS[p.code], from: ev.from, to: ev.to });
             sfx.finish(FINISHERS[p.code]);
             floatDelay = FX_MS.finish * speed * 0.7;
             const hitAt = { dh: 0.6, hgb: 0.68, bs: 0.58 }[FINISHERS[p.code]];
@@ -545,7 +549,7 @@ export function DuelScreen({ ctl, onExit, anim = 'normal', autoPlace = false }: 
   }, []);
 
   /** 묘지로 가는 카드: 나온 자리에서 묘지까지 날아가 사라진다 */
-  function graveFly(code: number, from: CardRef, seat: Seat, destroyed: boolean, order: number) {
+  function graveFly(code: number, from: CardRef, seat: Seat, destroyed: boolean, order: number, pile: 'grave' | 'banished' | 'extra' = 'grave') {
     requestAnimationFrame(() => {
       const arena = arenaRef.current;
       if (!arena) return;
@@ -561,7 +565,7 @@ export function DuelScreen({ ctl, onExit, anim = 'normal', autoPlace = false }: 
               : l & LOC.EXTRA
                 ? arena.querySelector(`[data-pile="${from.c}:extra"]`)
                 : null;
-      const toEl = arena.querySelector(`[data-pile="${seat}:grave"]`);
+      const toEl = arena.querySelector(`[data-pile="${seat}:${pile}"]`);
       const a = fromEl?.getBoundingClientRect();
       const b = toEl?.getBoundingClientRect();
       if (!a || !b) return;
@@ -569,9 +573,10 @@ export function DuelScreen({ ctl, onExit, anim = 'normal', autoPlace = false }: 
       const delay = order * 110;
       setGhosts((g) => [
         ...g,
-        { id, code, destroyed, delay, x1: a.left + a.width / 2 - box.left, y1: a.top + a.height / 2 - box.top, x2: b.left + b.width / 2 - box.left, y2: b.top + b.height / 2 - box.top },
+        { id, code, destroyed, pile, delay, x1: a.left + a.width / 2 - box.left, y1: a.top + a.height / 2 - box.top, x2: b.left + b.width / 2 - box.left, y2: b.top + b.height / 2 - box.top },
       ]);
       window.setTimeout(() => sfx.toGrave(destroyed), delay + (destroyed ? 120 : 0));
+      void pile;
       window.setTimeout(() => setGhosts((g) => g.filter((x) => x.id !== id)), delay + 1300);
     });
   }
@@ -721,6 +726,76 @@ export function DuelScreen({ ctl, onExit, anim = 'normal', autoPlace = false }: 
     prevMat.current = matCount;
   }, [matKind, matCount]);
 
+  /** 공격할 수 있는 내 몬스터 → 공격 행동 */
+  const attackByKey = useMemo(() => {
+    const m = new Map<string, { i: number; direct: boolean }>();
+    if (prompt?.kind !== 'battle') return m;
+    for (const a of prompt.actions) if (a.act === 'attack') m.set(refKey(a.card.ref), { i: a.i, direct: !!a.direct });
+    return m;
+  }, [prompt]);
+
+  const startDrag = (e: React.PointerEvent, k: string) => {
+    const atk = attackByKey.get(k);
+    const box0 = arenaRef.current?.getBoundingClientRect();
+    if (!atk || !box0 || e.button > 0) return;
+    const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+    const x0 = r.left + r.width / 2 - box0.left;
+    const y0 = r.top + r.height / 2 - box0.top;
+    const px = e.clientX;
+    const py = e.clientY;
+    const oppSeat = (1 - me) as Seat;
+    const players = st?.view.players;
+    let moved = false;
+    setDrag({ key: k, i: atk.i, direct: atk.direct, x0, y0, px, py, x: x0, y: y0, moved: false, over: null });
+    const targetAt = (cx: number, cy: number): string | null => {
+      const el = document.elementFromPoint(cx, cy) as HTMLElement | null;
+      const z = el?.closest('[data-ref]')?.getAttribute('data-ref') ?? null;
+      if (z && players && z.startsWith(`${oppSeat}:${LOC.MZONE}:`) && players[oppSeat].mzone[Number(z.split(':')[2])]) return z;
+      if (el?.closest('.opp-hand') || el?.closest('.plate-opp')) return 'direct';
+      return null;
+    };
+    const move = (ev: PointerEvent) => {
+      const box = arenaRef.current?.getBoundingClientRect();
+      if (!box) return;
+      moved = moved || Math.hypot(ev.clientX - px, ev.clientY - py) > 14;
+      const over = moved ? targetAt(ev.clientX, ev.clientY) : null;
+      setDrag((d) => (d ? { ...d, x: ev.clientX - box.left, y: ev.clientY - box.top, moved, over } : d));
+    };
+    const up = (ev: PointerEvent) => {
+      window.removeEventListener('pointermove', move);
+      setDrag(null);
+      moved = moved || Math.hypot(ev.clientX - px, ev.clientY - py) > 14;
+      if (!moved) return; // 그냥 누른 것: 원래 클릭 메뉴
+      suppressClick.current = true;
+      window.setTimeout(() => (suppressClick.current = false), 0);
+      const box = arenaRef.current?.getBoundingClientRect();
+      const t = targetAt(ev.clientX, ev.clientY);
+      const oppHasMonster = !!players?.[oppSeat].mzone.some(Boolean);
+      if (t === 'direct' || (t === null && !oppHasMonster && box && ev.clientY - box.top < y0 - 40)) {
+        if (!atk.direct && oppHasMonster) return;
+        pendingAtk.current = null;
+        send({ kind: 'battle', i: atk.i });
+      } else if (t) {
+        pendingAtk.current = t;
+        send({ kind: 'battle', i: atk.i });
+      }
+    };
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', up, { once: true });
+  };
+
+  // 끌어서 고른 공격 대상이 있으면 대상 선택을 자동으로
+  useEffect(() => {
+    const t = pendingAtk.current;
+    if (!t || !prompt) return;
+    if (prompt.kind === 'select' && /공격/.test(prompt.hint ?? '')) {
+      pendingAtk.current = null;
+      const k = prompt.cards.findIndex((c) => refKey(c.ref) === t);
+      if (k >= 0) send({ kind: 'select', picks: [k] });
+    } else if (prompt.kind !== 'battle') pendingAtk.current = null;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [prompt?.id]);
+
   if (!st) return <div className="duel-loading">듀얼을 준비하는 중…</div>;
   // 효과로 카드명이 바뀐 카드(예: BC ③으로 장착)를 보고 있으면 그 사실을 알린다
   const aliased = detail ? st.view.players.flatMap((pl) => [...pl.mzone, ...pl.szone]).find((c) => c && c.code === detail && c.nameAs) : null;
@@ -748,6 +823,7 @@ export function DuelScreen({ ctl, onExit, anim = 'normal', autoPlace = false }: 
   };
 
   const clickCard = (ref: CardRef, code: number) => {
+    if (suppressClick.current) return;
     if (code) setDetail(code);
     const k = refKey(ref);
     if (fieldPick && pickIndexByKey.has(k)) {
@@ -777,7 +853,13 @@ export function DuelScreen({ ctl, onExit, anim = 'normal', autoPlace = false }: 
     const pi = pickIndexByKey.get(k);
     const selected = pi !== undefined && (prompt?.kind === 'unselect' ? pi >= (prompt.select.length ?? 0) : picks.includes(pi));
     return (
-      <div key={k} className={`zone ${cls}${selectable ? ' selectable' : ''}${zonePicked(ref) ? ' picked' : ''}${lunge?.key === k ? ' attacking' : ''}`} onClick={selectable ? () => clickZone(ref) : undefined} data-ref={view ? undefined : k}>
+      <div
+        key={k}
+        className={`zone ${cls}${selectable ? ' selectable' : ''}${zonePicked(ref) ? ' picked' : ''}${lunge?.key === k ? ' attacking' : ''}${view && attackByKey.has(k) ? ' can-attack' : ''}${drag?.over === k ? ' atk-over' : ''}${drag?.key === k ? ' atk-from' : ''}`}
+        onClick={selectable ? () => clickZone(ref) : undefined}
+        onPointerDown={view && attackByKey.has(k) ? (e) => startDrag(e, k) : undefined}
+        data-ref={view ? undefined : k}
+      >
         {view && (
           <Piece
             view={view}
@@ -841,6 +923,10 @@ export function DuelScreen({ ctl, onExit, anim = 'normal', autoPlace = false }: 
             <b>{count}</b>
           </span>
         )}
+        {which === 'extra' && (() => {
+          const up = P[seat].extra.filter((c) => c.code && !isFaceDown(c.pos)).length;
+          return up > 0 ? <span className="pile-up">앞면 {up}</span> : null;
+        })()}
       </button>
     );
   };
@@ -1092,15 +1178,25 @@ export function DuelScreen({ ctl, onExit, anim = 'normal', autoPlace = false }: 
           </ol>
         )}
 
+        {drag?.moved && (
+          <svg className={`atk-arrow${drag.over ? ' locked' : ''}`} aria-hidden="true">
+            <defs>
+              <marker id="atk-head" viewBox="0 0 10 10" refX="6" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse">
+                <path d="M0 0 L10 5 L0 10 z" />
+              </marker>
+            </defs>
+            <line x1={drag.x0} y1={drag.y0} x2={drag.x} y2={drag.y} markerEnd="url(#atk-head)" />
+          </svg>
+        )}
         {ghosts.map((g) => (
           <div
             key={g.id}
-            className={`ghost${g.destroyed ? ' destroyed' : ''}`}
+            className={`ghost to-${g.pile}${g.destroyed ? ' destroyed' : ''}`}
             aria-hidden="true"
             style={{ left: g.x1, top: g.y1, ['--dx' as string]: `${g.x2 - g.x1}px`, ['--dy' as string]: `${g.y2 - g.y1}px`, ['--gdl' as string]: `${g.delay}ms` }}
           >
             <div className="ghost-body">
-              <Piece view={{ code: g.code, pos: POS.FACEUP_ATTACK }} size="md" />
+              <Piece view={{ code: g.code, pos: g.code ? POS.FACEUP_ATTACK : POS.FACEDOWN_DEFENSE }} size="md" />
               {g.destroyed && (
                 <svg className="ghost-crack" viewBox="0 0 100 140" preserveAspectRatio="none">
                   <path d="M50 0 L44 40 L60 70 L42 100 L52 140" />
@@ -1174,7 +1270,7 @@ export function DuelScreen({ ctl, onExit, anim = 'normal', autoPlace = false }: 
       {panel && (
         <SidePanel
           title={`${panel.seat === me ? '나의' : '상대의'} ${panel.which === 'grave' ? '묘지' : panel.which === 'banished' ? '제외' : '엑스트라 덱'}`}
-          cards={P[panel.seat][panel.which]}
+          cards={panel.which === 'extra' ? [...P[panel.seat].extra].map((c, i) => ({ c, i })).sort((a, b) => Number(isFaceDown(a.c.pos)) - Number(isFaceDown(b.c.pos))).map((x) => ({ ...x.c, _i: x.i } as CardView)) : P[panel.seat][panel.which]}
           loc={panel.which === 'grave' ? LOC.GRAVE : panel.which === 'banished' ? LOC.REMOVED : LOC.EXTRA}
           seat={panel.seat}
           actionsByKey={actionsByKey}
@@ -1463,15 +1559,29 @@ function BottomDock({
 /** 테마 에이스의 끝내기 공격 연출 */
 const SPARKS = Array.from({ length: 18 }, (_, i) => ({ a: (360 / 18) * i + ((i * 37) % 13), d: 14 + ((i * 53) % 11), w: 2 + (i % 3) }));
 function Finisher({ fx, me }: { fx: Extract<Fx, { k: 'finish' }>; me: Seat }) {
-  const card = <Piece view={{ code: fx.code, pos: POS.FACEUP_ATTACK }} size="lg" />;
-  // 기가 모일 때 빨려 들어오는 알갱이, 꽂힐 때 튀는 불꽃
-  const charge = (
-    <span className="fin-charge" aria-hidden="true">
-      {SPARKS.map((p, i) => (
-        <i key={i} style={{ ['--a' as string]: `${p.a}deg`, ['--d' as string]: `${p.d + 6}vh`, ['--dl' as string]: `${(i % 6) * 0.03}` }} />
-      ))}
-    </span>
-  );
+  // 필드에 있는 그 카드가 직접 움직인다: 공격하는 카드(A)와 맞는 곳(T)의 위치를 재서 그 사이에서 연출
+  const root = useRef<HTMLDivElement>(null);
+  const [pos, setPos] = useState<{ ax: number; ay: number; tx: number; ty: number; w: number } | null>(null);
+  useLayoutEffect(() => {
+    const arena = document.querySelector('.duel .arena') ?? root.current?.closest('.arena');
+    const layer = root.current?.offsetParent ?? arena;
+    if (!arena || !layer) return;
+    const box = layer.getBoundingClientRect();
+    const fromEl = arena.querySelector(`[data-ref="${refKey(fx.from)}"]`) as HTMLElement | null;
+    // 직접 공격: 상대 패 쪽 (패가 없으면 상대 몬스터 존 가운데 칸 너머)
+    const defender = (1 - fx.seat) as Seat;
+    const handEl = arena.querySelector(fx.seat === me ? '.opp-hand' : '.my-hand') as HTMLElement | null;
+    const toEl = (fx.to ? arena.querySelector(`[data-ref="${refKey(fx.to)}"]`) : handEl && handEl.getBoundingClientRect().width > 0 ? handEl : arena.querySelector(`[data-ref="${defender}:${LOC.MZONE}:2"]`)) as HTMLElement | null;
+    const a = fromEl?.getBoundingClientRect();
+    const t = toEl?.getBoundingClientRect();
+    if (!a || !t) return;
+    setPos({ ax: a.left + a.width / 2 - box.left, ay: a.top + a.height / 2 - box.top, tx: t.left + t.width / 2 - box.left, ty: t.top + t.height / 2 - box.top + (fx.to ? 0 : t.height * 0.15), w: a.width });
+    // 진짜 카드는 연출 동안 숨긴다 (연출 속 카드가 그 카드)
+    const zone = fromEl?.closest('.zone') as HTMLElement | null;
+    zone?.classList.add('fin-hide');
+    return () => zone?.classList.remove('fin-hide');
+  }, [fx, me]);
+  const card = <Piece view={{ code: fx.code, pos: POS.FACEUP_ATTACK }} size="md" />;
   const sparks = (
     <span className="fin-sparks" aria-hidden="true">
       {SPARKS.map((p, i) => (
@@ -1479,51 +1589,71 @@ function Finisher({ fx, me }: { fx: Extract<Fx, { k: 'finish' }>; me: Seat }) {
       ))}
     </span>
   );
-  const dir = fx.seat === me ? 'up' : 'down';
+  const charge = (
+    <span className="fin-charge" aria-hidden="true">
+      {SPARKS.map((p, i) => (
+        <i key={i} style={{ ['--a' as string]: `${p.a}deg`, ['--d' as string]: `${p.d + 6}vh`, ['--dl' as string]: `${(i % 6) * 0.03}` }} />
+      ))}
+    </span>
+  );
+  if (!pos) return <div ref={root} className="fx fx-finish" />;
+  // H: 기를 모으는 자리 (공격하는 카드에서 맞는 곳 쪽으로 35%)
+  const hx = (pos.tx - pos.ax) * 0.35;
+  const hy = (pos.ty - pos.ay) * 0.35;
+  const dx = pos.tx - pos.ax;
+  const dy = pos.ty - pos.ay;
+  const beamLen = Math.hypot(dx - hx, dy - hy);
+  const beamAng = (Math.atan2(dy - hy, dx - hx) * 180) / Math.PI;
+  const vars = {
+    ['--ax' as string]: `${pos.ax}px`,
+    ['--ay' as string]: `${pos.ay}px`,
+    ['--hx' as string]: `${hx}px`,
+    ['--hy' as string]: `${hy}px`,
+    ['--tx' as string]: `${dx}px`,
+    ['--ty' as string]: `${dy}px`,
+    ['--fw' as string]: `${pos.w}px`,
+  };
+  // 불꽃·번쩍임이 터지는 곳: BC는 모은 자리, 나머지는 맞는 곳
+  const hitAt = fx.style === 'bs' ? { left: pos.ax + hx, top: pos.ay + hy } : { left: pos.tx, top: pos.ty };
   return (
-    <div className={`fx fx-finish fin-${fx.style} fin-${dir}`}>
+    <div ref={root} className={`fx fx-finish fin-${fx.style}`} style={vars}>
       <div className="fin-dim" />
-      {charge}
-      {sparks}
-      <span className="fin-flash" />
-      {fx.style === 'dh' && (
-        <>
-          <div className="fin-card">
-            <span className="fin-swirl" />
-            {card}
-          </div>
-          <span className="fin-beam" />
-          <span className="fin-hit" />
-        </>
-      )}
+      <div className="fin-at" style={{ left: pos.ax + hx, top: pos.ay + hy }}>
+        {charge}
+      </div>
+      <div className="fin-at" style={hitAt}>
+        {sparks}
+        <span className="fin-flash" />
+        {fx.style !== 'bs' && <span className="fin-hit" />}
+        {fx.style === 'bs' && (
+          <>
+            <span className="fin-burst" />
+            <span className="fin-ring" />
+            <span className="fin-ring r2" />
+          </>
+        )}
+      </div>
+      {fx.style === 'dh' && <span className="fin-beam" style={{ left: pos.ax + hx, top: pos.ay + hy, width: beamLen, transform: `rotate(${beamAng}deg)` }} />}
       {fx.style === 'hgb' && (
         <>
           <span className="fin-orb blue" />
           <span className="fin-orb red" />
-          <div className="fin-card">
-            <span className="fin-aura" />
-            {card}
-          </div>
-          <span className="fin-hit" />
         </>
       )}
-      {fx.style === 'bs' && (
-        <>
-          <div className="fin-card">
-            {card}
-            <svg className="fin-crack" viewBox="0 0 100 140" preserveAspectRatio="none" aria-hidden="true">
-              <path d="M50 0 L46 28 L58 46 L44 70 L55 92 L48 140" />
-              <path d="M46 28 L20 40 L8 66" />
-              <path d="M58 46 L84 52 L96 34" />
-              <path d="M44 70 L18 96 L4 104" />
-              <path d="M55 92 L80 110 L94 132" />
-            </svg>
-          </div>
-          <span className="fin-burst" />
-          <span className="fin-ring" />
-          <span className="fin-ring r2" />
-        </>
-      )}
+      <div className="fin-card">
+        {fx.style === 'dh' && <span className="fin-swirl" />}
+        {fx.style === 'hgb' && <span className="fin-aura" />}
+        {card}
+        {fx.style === 'bs' && (
+          <svg className="fin-crack" viewBox="0 0 100 140" preserveAspectRatio="none" aria-hidden="true">
+            <path d="M50 0 L46 28 L58 46 L44 70 L55 92 L48 140" />
+            <path d="M46 28 L20 40 L8 66" />
+            <path d="M58 46 L84 52 L96 34" />
+            <path d="M44 70 L18 96 L4 104" />
+            <path d="M55 92 L80 110 L94 132" />
+          </svg>
+        )}
+      </div>
     </div>
   );
 }
@@ -1928,7 +2058,9 @@ function SidePanel({
       {cards.length === 0 && <p className="sp-empty">카드가 없습니다.</p>}
       <div className="sp-list">
         {cards.map((c, i) => {
-          const key = refKey({ c: seat, l: loc, s: i });
+          const idx = (c as CardView & { _i?: number })._i ?? i;
+          const key = refKey({ c: seat, l: loc, s: idx });
+          const faceUpEx = loc === LOC.EXTRA && !!c.code && !isFaceDown(c.pos);
           const can = actionsByKey.has(key);
           return (
             <button
@@ -1939,7 +2071,10 @@ function SidePanel({
               onMouseEnter={() => c.code && onInspect(c.code)}
             >
               <Piece view={{ ...c, pos: c.code ? POS.FACEUP_ATTACK : c.pos }} size="md" />
-              <span>{nameOf(c.code)}</span>
+              <span>
+                {nameOf(c.code)}
+                {faceUpEx && <em className="sp-up">앞면</em>}
+              </span>
             </button>
           );
         })}
