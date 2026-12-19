@@ -1153,3 +1153,19 @@ button.pile:hover .pile-slot { transform: translateY(-2px); }
 .fin-burst { filter: blur(0.5px) drop-shadow(0 0 10px #3dff8f) drop-shadow(0 0 20px #3dff8f); }
 .fin-card > .pc { box-shadow: 0 0 0 2px #fff, 0 0 26px var(--fc), 0 0 60px var(--fc); }
 @media (prefers-reduced-motion: reduce) { .board-wrap.shake, .board-wrap.shake-big { animation: none; } }
+
+/* 싱크로·의식: 레벨 합계 게이지 */
+.lv-banner { --mc: #cfd8e3; }
+.lv-banner.lv-ritual { --mc: #5fb8ff; }
+.lv-gauge { display: inline-flex; align-items: center; gap: 10px; }
+.lv-num { font-size: 14px; color: #c9d6e3; font-weight: 700; white-space: nowrap; }
+.lv-num b { font-size: 22px; color: #fff; font-variant-numeric: tabular-nums; }
+.lv-gauge.ok .lv-num b { color: #7dffb0; }
+.lv-gauge.over .lv-num b { color: #ff7a6b; }
+.lv-cells { display: inline-flex; gap: 3px; }
+.lv-cells i { width: 18px; height: 18px; border-radius: 50%; background: radial-gradient(circle at 50% 35%, #2a3746, #151f2b); box-shadow: inset 0 0 0 2px #3a4a5c; font-style: normal; }
+.lv-cells i.on { background: radial-gradient(circle at 50% 30%, #fff6c8, #f2c14e 55%, #a8761a); box-shadow: inset 0 0 0 1.5px #fff2c4, 0 0 8px rgba(242, 193, 78, 0.7); animation: mbPop 0.3s cubic-bezier(0.2, 1.8, 0.4, 1); }
+.lv-gauge.ok .lv-cells i.on { box-shadow: inset 0 0 0 1.5px #d9ffe8, 0 0 10px rgba(125, 255, 176, 0.75); }
+.lv-cells i.extra { width: auto; height: auto; padding: 1px 6px; border-radius: 99px; background: #5a1f1f; color: #ffb0a6; font-size: 11px; font-weight: 800; box-shadow: none; }
+.dialog-actions .lv-gauge { margin-right: auto; }
+@media (max-width: 760px) { .lv-cells i { width: 13px; height: 13px; } .lv-num b { font-size: 18px; } }

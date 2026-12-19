@@ -180,6 +180,50 @@ function MatBanner({ kind, prompt, picks }: { kind: MatKind; prompt: Extract<Pro
   );
 }
 
+type LevelInfo = { kind: 'synchro' | 'ritual' | 'sum'; cur: number; target: number | null; atLeast: boolean; name: string | null };
+/** 레벨 합계 게이지: 목표 칸 수만큼 칸을 그리고, 고른 레벨만큼 채운다 */
+function LevelGauge({ info }: { info: LevelInfo }) {
+  const { cur, target, atLeast } = info;
+  const ok = target === null ? cur > 0 : atLeast ? cur >= target : cur === target;
+  const over = target !== null && !atLeast && cur > target;
+  const cells = target !== null && target <= 16 ? target : 0;
+  return (
+    <span className={`lv-gauge${ok ? ' ok' : ''}${over ? ' over' : ''}`}>
+      <span className="lv-num">
+        레벨 <b>{cur}</b>
+        {target !== null && (
+          <>
+            {' '}/ {target}
+            {atLeast ? ' 이상' : ''}
+          </>
+        )}
+      </span>
+      {cells > 0 && (
+        <span className="lv-cells">
+          {Array.from({ length: cells }, (_, i) => (
+            <i key={i} className={i < cur ? 'on' : ''} />
+          ))}
+          {over && <i className="extra">+{cur - target!}</i>}
+        </span>
+      )}
+    </span>
+  );
+}
+function LevelBanner({ info }: { info: LevelInfo }) {
+  const title =
+    info.kind === 'synchro'
+      ? info.name
+        ? `「${info.name}」 싱크로 소환: 소재의 레벨 합계를 ${info.target}로 맞추세요`
+        : '싱크로 소재를 고르세요'
+      : `의식 소환: 레벨 합계가 ${info.target} 이상이 되도록 릴리스하세요`;
+  return (
+    <div className={`mat-banner lv-banner lv-${info.kind}`} role="status">
+      <span className="mb-title">{title}</span>
+      <LevelGauge info={info} />
+    </div>
+  );
+}
+
 function Piece({
   view,
   onClick,
@@ -326,6 +370,7 @@ export function DuelScreen({ ctl, onExit, anim = 'normal', autoPlace = false }: 
 
   // 연출 큐: 한 번에 하나씩 보여 준다
   const fxTimer = useRef<number>(0);
+  const lastAct = useRef(0);
   const pendingFinish = useRef<{ key: string; code: number; def: boolean } | null>(null);
   const playNext = useCallback(() => {
     window.clearTimeout(fxTimer.current);
@@ -526,6 +571,8 @@ export function DuelScreen({ ctl, onExit, anim = 'normal', autoPlace = false }: 
 
   const send = (a: Answer) => {
     if (!prompt) return;
+    // 무엇을 소환·발동했는지 기억 (싱크로 레벨, 의식 릴리스 합계를 보여 주려고)
+    if (a.kind === 'idle' && 'i' in a && prompt.kind === 'idle') lastAct.current = prompt.actions.find((x) => x.i === a.i)?.card.code ?? 0;
     setDock(null);
     setPhaseOpen(false);
     ctl.respond(a, prompt.id);
@@ -580,6 +627,27 @@ export function DuelScreen({ ctl, onExit, anim = 'normal', autoPlace = false }: 
     if (!prompt || (prompt.kind !== 'select' && prompt.kind !== 'unselect')) return null;
     return matKindOf(prompt.hint);
   }, [prompt]);
+  // 싱크로 소재 / 의식 릴리스: 고른 카드의 레벨 합계와 목표
+  const levelInfo = useMemo((): LevelInfo | null => {
+    if (!prompt || !st || (prompt.kind !== 'unselect' && prompt.kind !== 'select')) return null;
+    const hint = prompt.hint ?? '';
+    const lv = (pc: PromptCard) => {
+      const v = pc.ref.l & LOC.MZONE && !(pc.ref.l & LOC.OVERLAY) ? st.view.players[pc.ref.c].mzone[pc.ref.s] : null;
+      return v?.level ?? cardOf(pc.code)?.level ?? 0;
+    };
+    const chosen = prompt.kind === 'unselect' ? prompt.unselect : picks.map((i) => prompt.cards[i]).filter(Boolean);
+    const cur = chosen.reduce((a, c) => a + lv(c), 0);
+    const src = cardOf(lastAct.current);
+    if (hint.includes('싱크로 소재')) {
+      const target = src && src.types.includes('synchro') ? src.level ?? null : null;
+      return { kind: 'synchro', cur, target, atLeast: false, name: target ? src!.name : null };
+    }
+    if (/릴리스/.test(hint) && src) {
+      const m = JSON.stringify(src.texts).match(/레벨의? 합계가 (\d+) 이상/);
+      if (m) return { kind: 'ritual', cur, target: Number(m[1]), atLeast: true, name: null };
+    }
+    return null;
+  }, [prompt, st, picks]);
   const matCount = prompt?.kind === 'unselect' ? prompt.unselect.length : prompt?.kind === 'select' ? picks.length : 0;
   const prevMat = useRef(0);
   // 소재를 필드에서 고를 때는 열려 있던 묘지·엑스트라 덱 창을 닫아 필드를 보이게 한다
@@ -808,7 +876,11 @@ export function DuelScreen({ ctl, onExit, anim = 'normal', autoPlace = false }: 
 
   return (
     <div className={`duel${s.mode === 'replay' ? ' is-replay' : ''}${matKind && fieldPick ? ' mat-mode' : ''}`}>
-      {matKind && fieldPick && prompt && (prompt.kind === 'select' || prompt.kind === 'unselect') && <MatBanner kind={matKind} prompt={prompt} picks={picks.length} />}
+      {levelInfo ? (
+        <LevelBanner info={levelInfo} />
+      ) : (
+        matKind && fieldPick && prompt && (prompt.kind === 'select' || prompt.kind === 'unselect') && <MatBanner kind={matKind} prompt={prompt} picks={picks.length} />
+      )}
       <div className="m-bar" onClick={(e) => e.stopPropagation()}>
         <button type="button" className="m-btn" onClick={() => setInfoOpen(true)}>
           카드 정보
@@ -1687,7 +1759,7 @@ function PromptDialog({ prompt, picks, setPicks, send, onInspect }: { prompt: Pr
         <>
           <div className="picks">{prompt.cards.map((c, i) => cardBtn(c, i, picks.includes(i), () => toggle(i, 99), `값 ${c.value.join('/')}`))}</div>
           <div className="dialog-actions">
-            <span className="muted">현재 합계 {total}</span>
+            <LevelGauge info={{ kind: 'sum', cur: total, target: prompt.target, atLeast: prompt.atLeast, name: null }} />
             <button type="button" className="btn primary" onClick={() => send({ kind: 'sum', picks })}>
               결정
             </button>
