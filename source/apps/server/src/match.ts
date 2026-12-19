@@ -190,7 +190,8 @@ export class Match {
     }
     const p = s.currentPrompt;
     if (p && p.id !== this.lastPromptId) this.lastPromptId = p.id;
-    this.runClock(p ? p.player : null);
+    // 체인 연출이 도는 동안은 고를 수 없으니, 그 시간만큼 시계를 늦게 출발시킨다 (최대 15초)
+    this.runClock(p ? p.player : null, p ? chainShowMs(s.peekEvents(p.player)) : 0);
     this.pushState(0);
     this.pushState(1);
   }
@@ -199,15 +200,15 @@ export class Match {
   private settleClock() {
     if (this.running === null) return;
     const now = Date.now();
-    this.left[this.running] = Math.max(0, this.left[this.running] - (now - this.runSince));
-    this.runSince = now;
+    this.left[this.running] = Math.max(0, this.left[this.running] - Math.max(0, now - this.runSince));
+    this.runSince = Math.max(now, this.runSince);
   }
 
-  private runClock(seat: Seat | null) {
+  private runClock(seat: Seat | null, graceMs = 0) {
     this.settleClock();
     this.clearTimer();
     this.running = seat;
-    this.runSince = Date.now();
+    this.runSince = Date.now() + graceMs;
     if (seat === null) return;
     this.setTimer(this.runSince + this.left[seat], () => this.onClockOut(seat));
   }
@@ -226,15 +227,15 @@ export class Match {
   clockView(): DuelClock {
     const now = Date.now();
     const left: [number, number] = [...this.left];
-    if (this.running !== null) left[this.running] = Math.max(0, left[this.running] - (now - this.runSince));
-    return { left, running: this.running, max: this.deps.timers.clockMaxSeconds * 1000 };
+    if (this.running !== null) left[this.running] = Math.max(0, left[this.running] - Math.max(0, now - this.runSince));
+    return { left, running: this.running, max: this.deps.timers.clockMaxSeconds * 1000, wait: this.running === null ? 0 : Math.max(0, this.runSince - now) };
   }
 
   private pushState(seat: Seat) {
     if (!this.session || !this.players[seat].send) return;
     const st = this.session.stateFor(seat);
     const clock = this.clockView();
-    const deadline = clock.running === null ? null : Date.now() + clock.left[clock.running];
+    const deadline = clock.running === null ? null : Date.now() + (clock.wait ?? 0) + clock.left[clock.running];
     this.send(seat, { t: 'duel.state', seat, names: this.names(), state: st, deadline, serverNow: Date.now(), clock, away: [...this.awayUntil] });
   }
 
@@ -332,6 +333,17 @@ export class Match {
     this.timer = null;
     this.deadline = null;
   }
+}
+
+/** 화면의 체인 연출(보통 속도) 길이를 어림한다: 발동 2.1초, 처리 1.6초 + 걷힘 1.5초 */
+export function chainShowMs(events: readonly { t: string }[]): number {
+  let ms = 0;
+  for (const e of events) {
+    if (e.t === 'activate') ms += 2100;
+    else if (e.t === 'solving') ms += 1600;
+    else if (e.t === 'solved') ms += 1500;
+  }
+  return Math.min(15_000, ms);
 }
 
 /** 시간 초과 시 자동 선택: 가장 소극적인 선택 */

@@ -94,7 +94,7 @@ type FxBody =
   | { k: 'negated'; n: number };
 
 const SPEED: Record<AnimSpeed, number> = { normal: 1, fast: 0.45, off: 0 };
-const FX_MS: Record<Fx['k'], number> = { collapse: 2000, finish: 3600, act: 2100, chain: 2100, resolve: 1100, resolved: 850, xsummon: 1500, psummon: 2900, boss: 4200, turn: 1200, negated: 900 };
+const FX_MS: Record<Fx['k'], number> = { collapse: 2000, finish: 3600, act: 2100, chain: 2100, resolve: 1600, resolved: 1500, xsummon: 1500, psummon: 2900, boss: 4200, turn: 1200, negated: 900 };
 /** 소환 방법 이름 (에이스 등장 연출의 작은 글씨) */
 const summonWord = (c: Card | undefined, how: string) => {
   if (how === 'pendulum') return '펜듈럼 소환';
@@ -392,6 +392,8 @@ export function DuelScreen({ ctl, onExit, anim = 'normal', autoPlace = false }: 
   const [fx, setFx] = useState<Fx | null>(null);
   // 연출 중에 보여 줄 필드 (없으면 지금 상태)
   const [fxView, setFxView] = useState<DuelView | null>(null);
+  // 체인이 쌓이고 처리되는 연출 중에는 아무것도 고를 수 없다 (카드 정보 보기만)
+  const chainBusy = !!fx && (fx.k === 'act' || fx.k === 'chain' || fx.k === 'resolve' || fx.k === 'resolved' || fx.k === 'negated');
   const [floats, setFloats] = useState<{ id: number; seat: Seat; text: string; kind: 'dmg' | 'heal' }[]>([]);
   /** 공격 모션: 공격하는 카드가 직접 날아가 부딪힌다 */
   const [ghosts, setGhosts] = useState<Ghost[]>([]);
@@ -417,6 +419,11 @@ export function DuelScreen({ ctl, onExit, anim = 'normal', autoPlace = false }: 
     setDock(null);
     setPhaseOpen(false);
   }, [prompt?.id]);
+  useEffect(() => {
+    if (!chainBusy) return;
+    setDock(null);
+    setPhaseOpen(false);
+  }, [chainBusy]);
 
   // 연출 큐: 한 번에 하나씩 보여 준다
   const fxTimer = useRef<number>(0);
@@ -617,7 +624,7 @@ export function DuelScreen({ ctl, onExit, anim = 'normal', autoPlace = false }: 
   useEffect(() => {
     const c = s.clock;
     if (!c || c.running !== s.seat || st?.result) return;
-    const sec = Math.ceil((c.left[c.running] - (now - c.at)) / 1000);
+    const sec = Math.ceil((c.left[c.running] - Math.max(0, now - c.at - (c.wait ?? 0))) / 1000);
     if (sec <= 10 && sec > 0 && sec !== lastTick.current) {
       lastTick.current = sec;
       sfx.tick(sec <= 3);
@@ -838,6 +845,7 @@ export function DuelScreen({ ctl, onExit, anim = 'normal', autoPlace = false }: 
   }, [prompt]);
 
   const startDrag = (e: React.PointerEvent, k: string) => {
+    if (chainBusy) return;
     const atk = attackByKey.get(k);
     const box0 = arenaRef.current?.getBoundingClientRect();
     if (!atk || !box0 || e.button > 0) return;
@@ -912,7 +920,7 @@ export function DuelScreen({ ctl, onExit, anim = 'normal', autoPlace = false }: 
   const clockLeft = (seat: Seat) => {
     const c = s.clock;
     if (!c) return null;
-    return Math.max(0, c.left[seat] - (c.running === seat ? now - c.at : 0)) / 1000;
+    return Math.max(0, c.left[seat] - (c.running === seat ? Math.max(0, now - c.at - (c.wait ?? 0)) : 0)) / 1000;
   };
   const running = s.clock && !st.result ? s.clock.running : null;
   const remain = s.clock ? (running !== null ? clockLeft(running) : null) : s.deadline ? Math.max(0, (s.deadline - now) / 1000) : null;
@@ -935,6 +943,8 @@ export function DuelScreen({ ctl, onExit, anim = 'normal', autoPlace = false }: 
   const clickCard = (ref: CardRef, code: number) => {
     if (suppressClick.current) return;
     if (code) setDetail(code);
+    // 체인 연출 중에는 카드 정보만 볼 수 있다
+    if (chainBusy) return;
     const k = refKey(ref);
     if (fieldPick && pickIndexByKey.has(k)) {
       const i = pickIndexByKey.get(k)!;
@@ -965,7 +975,7 @@ export function DuelScreen({ ctl, onExit, anim = 'normal', autoPlace = false }: 
     return (
       <div
         key={k}
-        className={`zone ${cls}${selectable ? ' selectable' : ''}${zonePicked(ref) ? ' picked' : ''}${lunge?.key === k ? ' attacking' : ''}${view && attackByKey.has(k) ? ' can-attack' : ''}${drag?.over === k ? ' atk-over' : ''}${drag?.key === k ? ' atk-from' : ''}`}
+        className={`zone ${cls}${ref.c !== me ? ' theirs-z' : ''}${selectable ? ' selectable' : ''}${zonePicked(ref) ? ' picked' : ''}${lunge?.key === k ? ' attacking' : ''}${view && attackByKey.has(k) ? ' can-attack' : ''}${drag?.over === k ? ' atk-over' : ''}${drag?.key === k ? ' atk-from' : ''}`}
         onClick={selectable ? () => clickZone(ref) : undefined}
         onPointerDown={view && attackByKey.has(k) ? (e) => startDrag(e, k) : undefined}
         data-ref={view ? undefined : k}
@@ -1141,12 +1151,12 @@ export function DuelScreen({ ctl, onExit, anim = 'normal', autoPlace = false }: 
     );
   };
 
-  const canPhase = prompt?.kind === 'idle' || prompt?.kind === 'battle';
+  const canPhase = !chainBusy && (prompt?.kind === 'idle' || prompt?.kind === 'battle');
   const ringTotal = s.clock ? s.clock.max / 1000 : prompt && (prompt.kind === 'idle' || prompt.kind === 'battle') ? 90 : 30;
   const oppAway = s.away?.[opp] ?? null;
 
   return (
-    <div className={`duel${s.mode === 'replay' ? ' is-replay' : ''}${matKind && fieldPick ? ' mat-mode' : ''}`}>
+    <div className={`duel${chainBusy ? ' chain-busy' : ''}${s.mode === 'replay' ? ' is-replay' : ''}${matKind && fieldPick ? ' mat-mode' : ''}`}>
       {levelInfo ? (
         <LevelBanner info={levelInfo} />
       ) : (
@@ -1374,7 +1384,7 @@ export function DuelScreen({ ctl, onExit, anim = 'normal', autoPlace = false }: 
               ['--lw' as string]: `${lunge.w}px`,
             }}
           >
-            <div className="lunge-body">
+            <div className={`lunge-body${lunge.key.startsWith(`${1 - me}:`) ? ' theirs' : ''}`}>
               <span className="lunge-aura" />
               <Piece view={{ code: lunge.code, pos: POS.FACEUP_ATTACK }} size="md" />
             </div>
@@ -1384,7 +1394,7 @@ export function DuelScreen({ ctl, onExit, anim = 'normal', autoPlace = false }: 
 
         <FxLayer fx={fx} me={me} speed={speed} bosses={bosses} onSkip={playNext} />
 
-        {!(dock && !fieldPick) && !(prompt?.kind === 'chain' && fx && (fx.k === 'act' || fx.k === 'chain' || fx.k === 'resolve' || fx.k === 'resolved')) && <PromptBar
+        {!(dock && !fieldPick) && !chainBusy && <PromptBar
           prompt={prompt}
           fieldPick={!!fieldPick}
           picks={picks}
@@ -1418,7 +1428,7 @@ export function DuelScreen({ ctl, onExit, anim = 'normal', autoPlace = false }: 
         )}
       </div>
 
-      {prompt && !fieldPick && !(fx && (fx.k === 'act' || fx.k === 'chain' || fx.k === 'resolve' || fx.k === 'resolved' || fx.k === 'negated' || fx.k === 'xsummon' || fx.k === 'psummon' || fx.k === 'boss')) && <PromptDialog prompt={prompt} picks={picks} setPicks={setPicks} send={send} onInspect={setDetail} />}
+      {prompt && !fieldPick && !chainBusy && !(fx && (fx.k === 'act' || fx.k === 'chain' || fx.k === 'resolve' || fx.k === 'resolved' || fx.k === 'negated' || fx.k === 'xsummon' || fx.k === 'psummon' || fx.k === 'boss')) && <PromptDialog prompt={prompt} picks={picks} setPicks={setPicks} send={send} onInspect={setDetail} />}
 
       {panel && (
         <SidePanel
@@ -1439,7 +1449,7 @@ export function DuelScreen({ ctl, onExit, anim = 'normal', autoPlace = false }: 
         />
       )}
 
-      {dock && !fieldPick && (prompt?.kind === 'idle' || prompt?.kind === 'battle' || prompt?.kind === 'chain') && (
+      {dock && !fieldPick && !chainBusy && (prompt?.kind === 'idle' || prompt?.kind === 'battle' || prompt?.kind === 'chain') && (
         <BottomDock
           dock={dock}
           extraCards={'tray' in dock ? P[dock.seat].extra.map((c, i) => ({ c, key: refKey({ c: dock.seat, l: LOC.EXTRA, s: i }) })).filter((x) => actionsByKey.has(x.key)) : []}

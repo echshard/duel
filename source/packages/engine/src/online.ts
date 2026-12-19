@@ -37,6 +37,8 @@ export interface DuelClock {
   left: [number, number];
   running: Seat | null;
   max: number;
+  /** 돌고 있는 시계가 실제로 줄기 시작할 때까지 남은 ms (체인 연출 시간) */
+  wait?: number;
 }
 
 export interface ChatLine {

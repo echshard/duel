@@ -274,6 +274,10 @@ export class DuelSession {
   get duelResult(): DuelResult | null {
     return this.result;
   }
+  /** 아직 가져가지 않은 사건 (지우지 않음) */
+  peekEvents(seat: Seat): readonly DuelEvent[] {
+    return this.events[seat];
+  }
   /** 지금 몇 번째 턴인지 (시작 전 0) */
   get turnNumber(): number {
     return this.turn;

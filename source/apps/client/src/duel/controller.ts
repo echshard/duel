@@ -18,7 +18,7 @@ export interface ControllerState {
   deadline?: number | null;
   error?: string | null;
   /** 온라인: 듀얼 시간. at(로컬 ms) 시점의 자리별 남은 ms */
-  clock?: { left: [number, number]; running: Seat | null; max: number; at: number } | null;
+  clock?: { left: [number, number]; running: Seat | null; max: number; at: number; wait?: number } | null;
   /** 온라인: 연결이 끊긴 자리의 재접속 마감 (로컬 ms) */
   away?: [number | null, number | null];
   /** 온라인: 대전 채팅 */

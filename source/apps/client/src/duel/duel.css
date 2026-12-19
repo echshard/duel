@@ -1391,3 +1391,15 @@ button.pile:hover .pile-slot { transform: translateY(-2px); }
 .zplate.down { opacity: 0.75; }
 @media (prefers-reduced-motion: reduce) { .pos-pop { animation: fadeOnly 1.1s both; } }
 @keyframes fadeOnly { 0%, 100% { opacity: 0; } 15%, 75% { opacity: 1; } }
+
+/* ───────── 상대 필드 카드는 내 쪽에서 보면 거꾸로 (마주 앉은 것처럼) ───────── */
+.zone.theirs-z > .pc { transform: rotate(180deg); }
+.zone.theirs-z > .pc.def { transform: rotate(270deg); }
+.zone.theirs-z > .pc:not(.static):hover { transform: rotate(180deg) translateY(3px); }
+.zone.theirs-z > .pc.def:not(.static):hover { transform: rotate(270deg) translateX(3px); }
+.zone.theirs-z > .pc .pc-chain, .zone.theirs-z > .pc .pc-alias, .zone.theirs-z > .pc.sel::before { rotate: 180deg; }
+.zone.theirs-z.atk-over > .pc { transform: rotate(180deg) scale(1.05); }
+@media (max-width: 760px) and (orientation: portrait) {
+  .zone.theirs-z > .pc.def, .zone.theirs-z > .pc.def:not(.static):hover { transform: rotate(270deg) scale(0.76); }
+}
+.lunge-body.theirs > .pc { rotate: 180deg; }
