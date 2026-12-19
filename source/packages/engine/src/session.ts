@@ -840,6 +840,20 @@ export class DuelSession {
           const faceUp = !(to.position & (POS.FACEDOWN_ATTACK | POS.FACEDOWN_DEFENSE));
           const pile = to.location & LOC.GRAVE ? 'grave' : to.location & LOC.REMOVED ? 'banished' : to.location & LOC.EXTRA && faceUp ? 'extra' : null;
           const fromPile = from.location & (LOC.GRAVE | LOC.REMOVED | LOC.EXTRA);
+          // "엑스트라 덱 대신 묘지로" (확격보 ④): 엑스트라 덱에 앞면으로 갔다가 곧바로 묘지로 옮겨진다.
+          // 방금 만든 '엑스트라 덱으로' 연출을 '묘지로'로 바꾼다
+          if (pile === 'grave' && from.location & LOC.EXTRA && Number(m.reason ?? 0) & 0x4000000 && m.card) {
+            for (const v of [0, 1] as Seat[]) {
+              const evs = this.events[v];
+              for (let i = evs.length - 1; i >= 0; i--) {
+                const e = evs[i];
+                if (e.t === 'toGrave' && e.pile === 'extra' && e.code === m.card) {
+                  evs[i] = { ...e, pile: 'grave' };
+                  break;
+                }
+              }
+            }
+          }
           // 필드·패·덱·엑시즈 소재에서 묘지/제외/엑스트라 덱(앞면)으로 갈 때만
           if (pile && !fromPile && m.card) {
             const reason = Number(m.reason ?? 0);

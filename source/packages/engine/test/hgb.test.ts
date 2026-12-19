@@ -70,6 +70,9 @@ describe('확격보', () => {
     settle(d);
     expect(d.names(0, 'grave')).toContain('플라워캣 · 확격보'); // ④ 엑스트라 덱이 아니라 묘지
     expect(d.names(0, 'extra')).toEqual(['스카이블루 · 확격보']);
+    // 화면 연출도 묘지로 날아가야 한다 (엑스트라 덱으로 갔다가 옮겨지는 중간 단계는 보이지 않게)
+    const moves = d.s.stateFor(0).events.filter((e) => e.t === 'toGrave' && e.code === 100302);
+    expect(moves.map((e) => (e.t === 'toGrave' ? e.pile : ''))).toEqual(['grave']);
     noErrors(d);
   });
 
