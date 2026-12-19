@@ -24,14 +24,14 @@
       ]
     },
     {
-      "id": 100315,
+      "id": 100312,
       "theme": "확격보",
       "color": "#a88bff",
       "line": "",
       "layers": [
-        { "src": "100315/bg.webp", "kind": "bg", "depth": 0.15, "motion": "drift" },
-        { "src": "100315/char.webp", "kind": "char", "depth": 0.5, "motion": "breathe" },
-        { "src": "100315/fx.webp", "kind": "fx", "depth": 0.9, "motion": "float" }
+        { "src": "100312/bg.webp", "kind": "bg", "depth": 0.15, "motion": "drift" },
+        { "src": "100312/char.webp", "kind": "char", "depth": 0.5, "motion": "breathe" },
+        { "src": "100312/fx.webp", "kind": "fx", "depth": 0.9, "motion": "float" }
       ]
     }
   ]

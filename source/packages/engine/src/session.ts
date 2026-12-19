@@ -476,7 +476,12 @@ export class DuelSession {
 
   private ref(c: { controller: number; location: number; sequence: number; overlay_sequence?: number }): CardRef {
     const r: CardRef = { c: this.seatOf(c.controller), l: c.location, s: c.sequence };
-    if (c.overlay_sequence !== undefined && c.location & LOC.OVERLAY) r.o = c.overlay_sequence;
+    // 라이브러리는 엑시즈 소재의 OVERLAY 표시를 위치에서 떼어 overlay_sequence로만 준다. 다시 붙여서
+    // "몬스터 존의 카드"와 "그 카드의 엑시즈 소재"를 구별할 수 있게 한다
+    if (c.overlay_sequence !== undefined) {
+      r.l = c.location | LOC.OVERLAY;
+      r.o = c.overlay_sequence;
+    }
     return r;
   }
 
@@ -800,7 +805,11 @@ export class DuelSession {
         this.pushLog(null, { text: `체인 ${m.chain_size}의 효과가 무효가 되었습니다`, kind: 'activate' });
         return;
       case OcgMessageType.MOVE: {
-        const { from, to } = m;
+        const { to: rawTo } = m;
+        // 엑시즈 소재는 라이브러리가 OVERLAY 표시를 떼고 주므로 다시 붙인다
+        const ov = (x: typeof m.from) => ({ ...x, location: x.location | ((x as { overlay_sequence?: number }).overlay_sequence !== undefined ? LOC.OVERLAY : 0) });
+        const from = ov(m.from);
+        const to = ov(rawTo);
         if (from.location === to.location && from.controller === to.controller) return;
         if (to.location & (LOC.MZONE) && !(from.location & LOC.MZONE)) return; // 소환 로그가 따로 나온다
         if (from.location & LOC.OVERLAY && to.location & LOC.GRAVE) {

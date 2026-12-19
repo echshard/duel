@@ -244,7 +244,7 @@ export function botAnswer({ prompt: p, view, cards, mem }: BotInput): Answer {
         const o = p.options.find((x) => x.desc.includes(theirs.mzone.some(Boolean) || theirs.szone.some(Boolean) ? (inHand(D.ribbon) || mine.szone.some((c) => c && name(c.code) === D.ribbon) ? '파괴' : '세트') : '세트'));
         if (o) return { kind: 'option', i: o.i };
       }
-      const prefs = ['9로', '엑스트라 덱에 앞면', '특수 소환한다', '묘지의 "확격보" 몬스터 특수 소환', '패에 넣는다', '파괴'];
+      const prefs = ['9로', '엑스트라 덱에 앞면', '특수 소환한다', '"확격보" 몬스터 특수 소환', '패에 넣는다', '파괴'];
       for (const t of prefs) {
         const o = p.options.find((x) => x.desc.includes(t));
         if (o) return { kind: 'option', i: o.i };

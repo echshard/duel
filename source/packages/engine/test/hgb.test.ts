@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { duel, type Duel } from './harness';
+import { duel, id, type Duel } from './harness';
 
 function trigger(d: Duel, name: string, desc?: string) {
   const p = d.prompt;
@@ -255,6 +255,47 @@ describe('확격보', () => {
     const ch = d.card(0, 'mzone', '확격보 · 차몽')!;
     const b = d.card(0, 'mzone', '확격보 · 스카이블루 B')!;
     expect(ba?.atk).toBe(kk.atk! + kk.def! + ch.atk! + b.atk! + b.def!);
+    noErrors(d);
+  });
+});
+
+
+describe('12월 19일 수정', () => {
+  it('확격보 · 차덕 ②: 1턴에 1번. 두 번째로 파괴되면 엑스트라 덱에 앞면으로', async () => {
+    const d = await duel({
+      mzone: ['확격보 · 차덕', '확격보 · 차덕', '스카이블루 · 확격보'],
+      deck: ['확격보 끼야', '확격보 끼야', '바이오 코어 H', '바이오 코어 D', '확격보 - 확보'],
+    });
+    const step = (pickSeq?: number) => {
+      for (let i = 0; i < 15 && d.kind() !== 'idle'; i++) {
+        const p = d.prompt;
+        if (p.kind === 'option') d.s.respond(0, { kind: 'option', i: p.options[0].i }, p.id);
+        else if (p.kind === 'select' && pickSeq !== undefined && p.cards.some((x) => x.ref.l === 4)) {
+          const k = p.cards.findIndex((x) => x.ref.l === 4 && x.ref.s === pickSeq);
+          d.s.respond(0, { kind: 'select', picks: [k >= 0 ? k : 0] }, p.id);
+          pickSeq = undefined;
+        } else if (p.kind === 'select') d.auto();
+        else if (p.kind === 'unselect') {
+          const k = pickSeq !== undefined ? p.select.findIndex((x) => x.ref.l === 4 && x.ref.s === pickSeq) : -1;
+          d.s.respond(0, { kind: 'unselect', i: k >= 0 ? k : p.canFinish ? null : 0 }, p.id);
+          if (k >= 0) pickSeq = undefined;
+        } else if (p.kind === 'chain' && p.forced) d.s.respond(0, { kind: 'chain', i: p.options[0].i }, p.id);
+        else if (p.kind === 'effectyn' || p.kind === 'yesno') d.yes(true);
+        else if (p.kind === 'place' || p.kind === 'position') d.auto();
+        else settle(d);
+      }
+    };
+    // 1) 0번 자리 차덕 ③: 코스트로 1번 자리 차덕 파괴 → ② 펜듈럼 존으로
+    d.idle('activate', '확격보 · 차덕', '③');
+    step(1);
+    const pz = () => d.view(0).players[0].szone.filter((c) => c?.code === id('확격보 · 차덕')).length;
+    const exUp = () => d.view(0).players[0].extra.filter((c) => c.code === id('확격보 · 차덕') && c.pos === 1).length;
+    expect(pz()).toBe(1);
+    // 2) 스카이블루 ②: 남은 차덕 파괴 → ②는 이미 썼으므로 엑스트라 덱 앞면
+    d.idle('activate', '스카이블루 · 확격보', '②');
+    step(0);
+    expect(pz()).toBe(1);
+    expect(exUp()).toBe(1);
     noErrors(d);
   });
 });

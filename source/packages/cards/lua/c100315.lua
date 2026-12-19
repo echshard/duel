@@ -69,7 +69,12 @@ function s.attop(e,tp,eg,ep,ev,re,r,rp)
 	Duel.Hint(HINT_SELECTMSG,tp,HINTMSG_XMATERIAL)
 	Duel.Overlay(c,g:Select(tp,1,1,nil))
 end
-function s.gyfilter(c,e,tp) return c:IsSetCard(SET_HGB) and c:IsMonster() and (c:HasLevel() or c:GetRank()>0) and c:IsCanBeSpecialSummoned(e,0,tp,false,false) end
+--묘지, 또는 엑스트라 덱 앞면 표시의 레벨/랭크가 있는 "확격보" 몬스터
+function s.gyfilter(c,e,tp)
+	if not (c:IsSetCard(SET_HGB) and c:IsMonster() and (c:HasLevel() or c:GetRank()>0) and c:IsCanBeSpecialSummoned(e,0,tp,false,false)) then return false end
+	if c:IsLocation(LOCATION_EXTRA) then return c:IsFaceup() and Duel.GetLocationCountFromEx(tp,tp,nil,c)>0 end
+	return Duel.GetLocationCount(tp,LOCATION_MZONE)>0
+end
 function s.skipop(e,tp,eg,ep,ev,re,r,rp)
 	local c=e:GetHandler()
 	local e1=Effect.CreateEffect(c)
@@ -79,13 +84,13 @@ function s.skipop(e,tp,eg,ep,ev,re,r,rp)
 	e1:SetTargetRange(0,1)
 	e1:SetReset(RESET_PHASE+PHASE_END+RESET_OPPO_TURN)
 	Duel.RegisterEffect(e1,tp)
-	local b1=Duel.GetLocationCount(tp,LOCATION_MZONE)>0 and Duel.IsExistingMatchingCard(aux.NecroValleyFilter(s.gyfilter),tp,LOCATION_GRAVE,0,1,nil,e,tp)
+	local b1=Duel.IsExistingMatchingCard(aux.NecroValleyFilter(s.gyfilter),tp,LOCATION_GRAVE+LOCATION_EXTRA,0,1,nil,e,tp)
 	local b2=Duel.IsExistingMatchingCard(function(x) return x:IsAbleToRemove(tp,POS_FACEDOWN) end,tp,0,LOCATION_ONFIELD,1,nil)
 	local op=Duel.SelectEffect(tp,{b1,aux.Stringid(id,3)},{b2,aux.Stringid(id,4)},{true,aux.Stringid(id,5)})
 	if op==1 then
 		Duel.BreakEffect()
 		Duel.Hint(HINT_SELECTMSG,tp,HINTMSG_SPSUMMON)
-		local tc=Duel.SelectMatchingCard(tp,aux.NecroValleyFilter(s.gyfilter),tp,LOCATION_GRAVE,0,1,1,nil,e,tp):GetFirst()
+		local tc=Duel.SelectMatchingCard(tp,aux.NecroValleyFilter(s.gyfilter),tp,LOCATION_GRAVE+LOCATION_EXTRA,0,1,1,nil,e,tp):GetFirst()
 		if tc and Duel.SpecialSummonStep(tc,0,tp,tp,false,false,POS_FACEUP) then
 			local e2=Effect.CreateEffect(c)
 			e2:SetType(EFFECT_TYPE_SINGLE)
