@@ -65,7 +65,7 @@ export const CPU_DECKS: CpuDeckDef[] = [
     name: 'Claude DH',
     blurb: '마인화로 버그의 마인·가위의 마인을 융합하고 D 가위로 전개',
     main: [
-      ['스카이블루 · DH', 2],
+      ['스카이블루 · DH', 3],
       ['플라워캣 · DH', 3],
       ['레밍턴 · DH', 3],
       ['DH 차덕', 3],
@@ -73,7 +73,7 @@ export const CPU_DECKS: CpuDeckDef[] = [
       ['마인화', 3],
       ['DH 시선', 2],
       ['DH 버그', 2],
-      ['DH 리벤지', 3],
+      ['DH 리벤지', 2],
       ['DH 리본', 2],
       ['스카이블루', 2],
       ['라우트', 2],
