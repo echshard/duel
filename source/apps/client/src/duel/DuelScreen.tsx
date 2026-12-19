@@ -335,7 +335,9 @@ function Piece({
             <span className="pc-art" style={art ? { backgroundImage: `url(${art})` } : undefined}>
               {!art && <span className="pc-theme">{card.theme}</span>}
             </span>
-            <span className="pc-name">{card.name}</span>
+            <span className={`pc-name${nameFit(card.name).two ? ' two' : ''}`} style={{ ['--nf' as string]: nameFit(card.name).f }}>
+              {card.name}
+            </span>
             {stars && <span className="pc-star">{stars}</span>}
             {isLink && card.linkMarkers && size !== 'sm' && (
               <span className="pc-link">
@@ -374,6 +376,18 @@ function Piece({
 }
 
 /* ───────────── 듀얼 화면 ───────────── */
+/** 카드 이름이 이름 칸에 다 들어가게: 글자 폭을 어림해 글자 크기(카드 폭 대비)를 정하고, 너무 길면 두 줄로 */
+const nameFitCache = new Map<string, { f: number; two: boolean }>();
+function nameFit(name: string): { f: number; two: boolean } {
+  const hit = nameFitCache.get(name);
+  if (hit) return hit;
+  let u = 0;
+  for (const ch of name) u += /[\u3131-\uD7A3\u4E00-\u9FFF]/.test(ch) ? 1 : ch === ' ' ? 0.3 : /[•·]/.test(ch) ? 0.45 : 0.62;
+  const r = u <= 7.6 ? { f: Math.min(0.125, 0.9 / u), two: false } : { f: Math.min(0.11, 1.72 / u), two: true };
+  nameFitCache.set(name, r);
+  return r;
+}
+
 /** 초 → m:ss */
 function clockText(sec: number): string {
   const t = Math.ceil(sec);

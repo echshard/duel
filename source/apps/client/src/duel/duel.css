@@ -865,29 +865,24 @@ button.pile:hover .pile-slot { transform: translateY(-2px); }
   .prompt-bar, .dock, .dock-extra { bottom: calc(var(--hw) * 1.1); width: auto; max-width: 70%; }
 }
 @media (max-width: 760px) and (orientation: portrait) {
-  /* 세로 휴대폰: 칸을 세로로 긴 직사각형으로 바꿔 가로폭을 아끼고, 그만큼 카드를 키운다 */
+  /* 세로 휴대폰: 필드는 컴퓨터와 같은 모양(정사각형 칸, 같은 배치)으로, 화면 폭에 맞춰 줄인다 */
   .duel {
-    --cw: clamp(30px, min(calc((100vw - 14px) / 9.3), 6.3vh), 60px);
-    --cell: calc(var(--cw) * 1.1);
+    --cw: clamp(24px, min(calc((100vw - 10px) / 12.3), 5.2vh), 60px);
     --hw: clamp(56px, 19vw, 88px);
   }
-  .zone { height: calc(var(--cw) * 1.52); border-radius: 6px; }
-  .board { gap: calc(var(--cw) * 0.1); padding: calc(var(--cw) * 0.14); transform: rotateX(8deg); }
   .board-wrap { padding: 0 2px; }
-  .side { gap: calc(var(--cw) * 0.1); }
-  .row { gap: calc(var(--cw) * 0.08); }
-  .row.emz { gap: calc(var(--cell) * 2 + var(--cw) * 0.24); }
-  .zone .pc.def { transform: rotate(90deg) scale(0.76); }
-  .zone .pc.def:not(.static):hover { transform: rotate(90deg) scale(0.76); }
-  .pile .pc, .side-col .pc { --w: calc(var(--cw) * 0.96); }
-  .arena { grid-template-rows: calc(var(--cw) * 1.5) minmax(0, 1fr) calc(var(--hw) * 1.2); }
-  .opp-hand .pc { --w: calc(var(--cw) * 0.62); }
-  .my-hand { margin-bottom: calc(var(--hw) * -0.08); }
-  .hand-slot { margin: 0 calc(var(--hw) * -0.16); transform: rotate(calc(var(--i) * 1.6deg)) translateY(calc(var(--i) * var(--i) * 1.2px)); }
+  .board { transform: rotateX(12deg); }
+  /* 위아래 남는 자리: 상대 패·내 패를 조금 키우고 필드는 가운데 */
+  .arena { grid-template-rows: calc(var(--cw) * 2.4) minmax(0, 1fr) calc(var(--hw) * 1.35); }
+  .opp-hand { margin-top: calc(var(--hw) * -0.2); }
+  .my-hand { margin-bottom: calc(var(--hw) * -0.06); }
+  .hand-slot { transform: rotate(calc(var(--i) * 1.6deg)) translateY(calc(var(--i) * var(--i) * 1.2px)); }
   .hand-slot:hover, .hand-slot:focus-within { transform: translateY(calc(var(--hw) * -0.36)) scale(1.14); }
-  .plate-me { bottom: calc(var(--hw) * 1.25 + 6px); }
-  .phase-dock { bottom: calc(var(--hw) * 1.25 + 6px); }
-  .prompt-bar, .dock, .dock-extra { bottom: calc(var(--hw) * 1.25 + 64px); }
+  /* 상대 패는 컴퓨터처럼 작게, 위쪽에 */
+  .opp-slot .pc { --w: calc(var(--hw) * 0.6); }
+  .opp-hand { margin-top: calc(var(--hw) * -0.35); }
+  .plate-me, .phase-dock { bottom: calc(var(--hw) * 1.52 + 8px); }
+  .prompt-bar, .dock, .dock-extra { bottom: calc(var(--hw) * 1.52 + 66px); }
 }
 @keyframes sheetUp { from { transform: translateY(40px); opacity: 0; } }
 
@@ -1399,9 +1394,6 @@ button.pile:hover .pile-slot { transform: translateY(-2px); }
 .zone.theirs-z > .pc.def:not(.static):hover { transform: rotate(270deg) translateX(3px); }
 .zone.theirs-z > .pc .pc-chain, .zone.theirs-z > .pc .pc-alias, .zone.theirs-z > .pc.sel::before { rotate: 180deg; }
 .zone.theirs-z.atk-over > .pc { transform: rotate(180deg) scale(1.05); }
-@media (max-width: 760px) and (orientation: portrait) {
-  .zone.theirs-z > .pc.def, .zone.theirs-z > .pc.def:not(.static):hover { transform: rotate(270deg) scale(0.76); }
-}
 .lunge-body.theirs > .pc { rotate: 180deg; }
 
 /* ───────── 드로우: 덱에서 패로. 내 카드는 앞면 세로로, 상대 카드는 뒷면 세로(거꾸로)로 ─────────
@@ -1491,3 +1483,26 @@ button.pile:hover .pile-slot { transform: translateY(-2px); }
 .ba-split { position: absolute; inset: 0; pointer-events: none; background: linear-gradient(100deg, rgba(40, 120, 255, 0.55), rgba(40, 120, 255, 0.15) 45%, rgba(255, 40, 80, 0.15) 55%, rgba(255, 40, 80, 0.55)); mix-blend-mode: screen; opacity: 0; animation: baSplit var(--dur, 3.6s) ease-out both; }
 @keyframes baSplit { 0%, 67% { opacity: 0; } 69% { opacity: 1; } 80% { opacity: 0.35; } 92%, 100% { opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { .ba-twin, .ba-twin i, .ba-halo, .ba-ghost, .ba-x i, .ba-shock, .ba-split, .ba-merge { animation: none !important; opacity: 0 !important; } }
+
+/* 카드 이름: 길이에 맞춘 글자 크기(--nf), 긴 이름은 두 줄 */
+.pc .pc-name { font-size: calc(var(--w) * var(--nf, 0.125)); white-space: nowrap; }
+.pc .pc-name.two { white-space: normal; line-height: 1.02; word-break: keep-all; overflow-wrap: anywhere; }
+
+/* 세로 휴대폰: 패는 화면 폭에 다 들어가지 않을 때만, 넘치는 만큼만 겹친다 (이름이 가려지지 않게) */
+@media (max-width: 760px) and (orientation: portrait) {
+  .my-hand .hand-slot { margin: 0 calc(min(0px, ((100vw - 16px) / var(--n, 5) - var(--hw)) / 2)); }
+}
+
+/* ───────── 휴대폰(세로·가로): 칸 안의 카드를 더 크게, 공격력/수비력 표시는 작게 ───────── */
+@media (max-width: 760px), (max-height: 520px) {
+  .zone > .pc.pc-md { --w: calc(var(--cw) * 1.2); }
+  .zplate { font-size: clamp(8.5px, calc(var(--cw) * 0.3), 13px); padding: 1px 4px 2px; border-radius: 4px; }
+  .zbadge { transform: scale(0.85); transform-origin: 0 0; }
+}
+@media (max-height: 520px) and (min-width: 600px) {
+  /* 가로 휴대폰: 높이를 최대한 써서 필드를 키운다 */
+  .duel { --cw: clamp(22px, min(calc((100vw - 14px) / 13), calc((100dvh - 30px) / 12.6)), 60px); --hw: clamp(40px, 12.5vh, 64px); }
+  /* 패는 아래에 반쯤 걸쳐 두고, 누르면 올라온다 */
+  .my-hand { margin-bottom: calc(var(--hw) * -0.62); }
+  .hand-slot:hover, .hand-slot:focus-within { transform: translateY(calc(var(--hw) * -0.7)) scale(1.12); }
+}
