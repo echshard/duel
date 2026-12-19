@@ -154,27 +154,48 @@ const MAT_TITLE: Record<MatKind, string> = {
   F: '융합 소재로 할 카드를 지정하세요',
   M: '소재로 할 카드를 지정하세요',
 };
-/** 위쪽 띠: 무엇을 고르는지 + 고른 수만큼 켜지는 표식 */
-function MatBanner({ kind, prompt, picks }: { kind: MatKind; prompt: Extract<Prompt, { kind: 'select' | 'unselect' }>; picks: number }) {
-  let filled: number;
-  let total: number;
-  if (prompt.kind === 'select') {
-    filled = picks;
-    total = Math.min(8, Math.max(prompt.min, picks + (picks < prompt.max ? 1 : 0)));
-  } else {
-    filled = prompt.unselect.length;
-    total = filled + (prompt.canFinish ? 0 : 1);
+/** 소환에 필요한 소재 수 (카드에 적힌 소재 문장에서) */
+function materialCount(kind: MatKind, c: Card | undefined): number | null {
+  if (!c) return null;
+  if (kind === 'L') return c.types.includes('link') ? (c.link ?? null) : null;
+  const want = kind === 'X' ? 'xyz' : kind === 'F' ? 'fusion' : kind === 'S' ? 'synchro' : null;
+  if (!want || !c.types.includes(want) || !c.materials) return null;
+  let n = 0;
+  for (const part of c.materials.replace(/^소재:\s*/, '').split(/\s\+\s/)) {
+    const m = part.match(/×\s*(\d+)/) ?? part.match(/(\d+)장/);
+    n += m ? Number(m[1]) : 1;
   }
+  return n || null;
+}
+/** 위쪽 띠: 무엇을 고르는지 + 필요한 소재 수만큼 표식, 고른 만큼 켜진다 */
+function MatBanner({ kind, prompt, picks, target, view }: { kind: MatKind; prompt: Extract<Prompt, { kind: 'select' | 'unselect' }>; picks: number[]; target: Card | undefined; view: DuelView }) {
+  const chosen = prompt.kind === 'unselect' ? prompt.unselect : picks.map((i) => prompt.cards[i]).filter(Boolean);
+  const need = materialCount(kind, target);
+  // 링크: 링크 몬스터 소재는 그 링크 수만큼 칸을 채운다
+  const worth = (pc: PromptCard) => {
+    if (kind !== 'L') return 1;
+    const v = pc.ref.l & LOC.MZONE && !(pc.ref.l & LOC.OVERLAY) ? view.players[pc.ref.c].mzone[pc.ref.s] : null;
+    return Math.max(1, v?.link ?? cardOf(pc.code)?.link ?? 1);
+  };
+  let filled = chosen.reduce((a, c) => a + worth(c), 0);
+  let total: number;
+  if (need) {
+    total = need;
+    if (prompt.kind === 'unselect' && prompt.canFinish && filled < total) filled = total; // 링크 몬스터를 1로 셀지 엔진이 정한 경우
+  } else if (prompt.kind === 'select') total = Math.min(8, Math.max(prompt.min, filled + (filled < prompt.max ? 1 : 0)));
+  else total = filled + (prompt.canFinish ? 0 : 1);
   const mark = kind === 'M' ? '✦' : kind;
+  const title = target && need ? `「${target.name}」 ${MAT_TITLE[kind]}` : MAT_TITLE[kind];
   return (
     <div className={`mat-banner mat-${kind}`} role="status">
-      <span className="mb-title">{MAT_TITLE[kind]}</span>
+      <span className="mb-title">{title}</span>
       <span className="mb-marks">
         {Array.from({ length: Math.max(1, total) }, (_, i) => (
           <span key={i} className={`mb-mark${i < filled ? ' on' : ''}${i === filled - 1 ? ' new' : ''}`}>
             {mark}
           </span>
         ))}
+        {filled > total && <span className="mb-over">+{filled - total}</span>}
       </span>
     </div>
   );
@@ -610,6 +631,10 @@ export function DuelScreen({ ctl, onExit, anim = 'normal', autoPlace = false }: 
     if (!prompt) return;
     // 무엇을 소환·발동했는지 기억 (싱크로 레벨, 의식 릴리스 합계를 보여 주려고)
     if (a.kind === 'idle' && 'i' in a && prompt.kind === 'idle') lastAct.current = prompt.actions.find((x) => x.i === a.i)?.card.code ?? 0;
+    if (a.kind === 'select' && a.picks && prompt.kind === 'select') {
+      const ex = a.picks.map((i) => prompt.cards[i]).find((c) => c && c.ref.l & LOC.EXTRA && !(c.ref.l & LOC.OVERLAY));
+      if (ex) lastAct.current = ex.code;
+    }
     setDock(null);
     setPhaseOpen(false);
     ctl.respond(a, prompt.id);
@@ -917,7 +942,7 @@ export function DuelScreen({ ctl, onExit, anim = 'normal', autoPlace = false }: 
       {levelInfo ? (
         <LevelBanner info={levelInfo} />
       ) : (
-        matKind && fieldPick && prompt && (prompt.kind === 'select' || prompt.kind === 'unselect') && <MatBanner kind={matKind} prompt={prompt} picks={picks.length} />
+        matKind && prompt && (prompt.kind === 'select' || prompt.kind === 'unselect') && <MatBanner kind={matKind} prompt={prompt} picks={picks} target={cardOf(lastAct.current)} view={st.view} />
       )}
       <div className="m-bar" onClick={(e) => e.stopPropagation()}>
         <button type="button" className="m-btn" onClick={() => setInfoOpen(true)}>

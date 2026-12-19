@@ -1200,3 +1200,6 @@ button.pile:hover .pile-slot { transform: translateY(-2px); }
 .ghost.destroyed .ghost-land { animation-duration: 1.25s; }
 @keyframes ghostLand { 0%, 74% { opacity: 0; transform: translate(-50%, -50%) scale(0.2); } 82% { opacity: 1; transform: translate(-50%, -50%) scale(1); } 100% { opacity: 0; transform: translate(-50%, -80%) scale(1.3); } }
 @media (prefers-reduced-motion: reduce) { .ghost { display: none; } }
+.mb-over { align-self: center; margin-left: 4px; font-size: 12px; font-weight: 800; color: #ffb0a6; background: #5a1f1f; padding: 2px 7px; border-radius: 99px; }
+/* 선택 창이 떠 있을 때는 띠를 창 위쪽으로 */
+.duel:has(.dialog) .mat-banner { top: 4%; }

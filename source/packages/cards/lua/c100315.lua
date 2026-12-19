@@ -5,13 +5,12 @@ function s.initial_effect(c)
 	c:EnableReviveLimit()
 	--원래 레벨이 9가 아닌 레벨 9 몬스터 × 2
 	Xyz.AddProcedure(c,s.mfilter,9,2)
-	--① 엑시즈 소환했을 경우: 자신 묘지의 카드 1장을 엑시즈 소재로
+	--① 특수 소환했을 경우(엑시즈 소환이 아니어도): 자신 묘지의 카드 1장을 엑시즈 소재로
 	local e1=Effect.CreateEffect(c)
 	e1:SetDescription(aux.Stringid(id,0))
 	e1:SetType(EFFECT_TYPE_SINGLE+EFFECT_TYPE_TRIGGER_F)
 	e1:SetProperty(EFFECT_FLAG_DELAY)
 	e1:SetCode(EVENT_SPSUMMON_SUCCESS)
-	e1:SetCondition(function(e) return e:GetHandler():IsSummonType(SUMMON_TYPE_XYZ) end)
 	e1:SetOperation(s.attop)
 	c:RegisterEffect(e1)
 	--② 소재 1개 제거: 상대의 다음 메인 페이즈 2 스킵, 그 후 둘 중 하나 적용 가능
