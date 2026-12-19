@@ -335,13 +335,14 @@ export class Match {
   }
 }
 
-/** 화면의 체인 연출(보통 속도) 길이를 어림한다: 발동 1.7초, 처리 1.28초 + 걷힘 1.2초 */
+/** 화면의 체인 연출(보통 속도) 길이를 어림한다: 발동 1.7초, 처리 1.28초 + 걷힘 1.2초, 전투 (박치기·대미지·파괴) 2.4초 */
 export function chainShowMs(events: readonly { t: string }[]): number {
   let ms = 0;
   for (const e of events) {
     if (e.t === 'activate') ms += 1700;
     else if (e.t === 'solving') ms += 1280;
     else if (e.t === 'solved') ms += 1200;
+    else if (e.t === 'attack') ms += 2400;
   }
   return Math.min(15_000, ms);
 }

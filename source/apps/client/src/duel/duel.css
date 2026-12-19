@@ -1425,6 +1425,7 @@ button.pile:hover .pile-slot { transform: translateY(-2px); }
   100% { opacity: 1; transform: translate(var(--dx), var(--dy)) scale(1); }
 }
 /* 날아오는 동안 그 패 자리는 비워 두었다가, 도착하면 살짝 튀며 나타난다 */
+.hand-slot.incoming.wait > .pc, .opp-slot.incoming.wait > .pc { opacity: 0; animation: none; }
 .hand-slot.incoming > .pc, .opp-slot.incoming > .pc { animation: drawLand 0.3s ease-out var(--dd, 0ms) both; }
 @keyframes drawLand { 0% { opacity: 0; transform: translateY(-10px) scale(1.06); } 100% { opacity: 1; transform: none; } }
 @media (prefers-reduced-motion: reduce) { .df-card { animation: none; display: none; } .hand-slot.incoming > .pc, .opp-slot.incoming > .pc { animation: none; } }

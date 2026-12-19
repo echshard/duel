@@ -162,7 +162,8 @@ export interface LogEntry {
 
 /** 화면 연출용 사건 */
 export type DuelEvent =
-  | { t: 'attack'; from: CardRef; to: CardRef | null }
+  /** view: 공격 선언 때의 필드 (박치기가 끝날 때까지 이 모습으로 보여 준다) */
+  | { t: 'attack'; from: CardRef; to: CardRef | null; view?: DuelView }
   /** 데미지 계산 (전투가 실제로 일어남) */
   | { t: 'battle'; from: CardRef; to: CardRef | null }
   /** view: 그 순간의 필드 (체인을 한 단계씩 보여 주는 데 쓴다) */

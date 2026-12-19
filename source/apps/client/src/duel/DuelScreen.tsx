@@ -78,6 +78,13 @@ type FxBody =
   | { k: 'act'; link: ChainLink; n: number }
   /** 체인 처리: n번 링크가 처리되는 중 */
   | { k: 'resolve'; links: ChainLink[]; n: number; negated?: boolean }
+  /** 전투: 박치기 (필드는 공격 선언 때 모습) */
+  | { k: 'lunge' }
+  /** 전투: 대미지가 들어가고, 그 다음 파괴된 카드가 부서진다 */
+  | { k: 'hit' }
+  | { k: 'break' }
+  /** 드로우 (같은 때 일어난 드로우는 한데 묶는다). ms: 이 연출 길이 */
+  | { k: 'draw'; sets: { seat: Seat; codes: number[]; handLen: number }[]; ms: number }
   /** n번 링크 처리가 끝남: 그 카드가 체인에서 걷히고 필드에 결과가 나타난다 */
   | { k: 'resolved'; links: ChainLink[]; n: number }
   /** 엑스트라 덱에서 소환 */
@@ -94,7 +101,7 @@ type FxBody =
   | { k: 'negated'; n: number };
 
 const SPEED: Record<AnimSpeed, number> = { normal: 1, fast: 0.45, off: 0 };
-const FX_MS: Record<Fx['k'], number> = { collapse: 2000, finish: 3600, act: 1700, chain: 1700, resolve: 1280, resolved: 1200, xsummon: 1500, psummon: 2900, boss: 4200, turn: 1200, negated: 900 };
+const FX_MS: Record<Fx['k'], number> = { collapse: 2000, finish: 3600, act: 1700, chain: 1700, resolve: 1280, resolved: 1200, draw: 900, lunge: 860, hit: 650, break: 900, xsummon: 1500, psummon: 2900, boss: 4200, turn: 1200, negated: 900 };
 /** 소환 방법 이름 (에이스 등장 연출의 작은 글씨) */
 const summonWord = (c: Card | undefined, how: string) => {
   if (how === 'pendulum') return '펜듈럼 소환';
@@ -393,13 +400,13 @@ export function DuelScreen({ ctl, onExit, anim = 'normal', autoPlace = false }: 
   // 연출 중에 보여 줄 필드 (없으면 지금 상태)
   const [fxView, setFxView] = useState<DuelView | null>(null);
   // 체인이 쌓이고 처리되는 연출 중에는 아무것도 고를 수 없다 (카드 정보 보기만)
-  const chainBusy = !!fx && (fx.k === 'act' || fx.k === 'chain' || fx.k === 'resolve' || fx.k === 'resolved' || fx.k === 'negated');
+  const chainBusy = !!fx && (fx.k === 'act' || fx.k === 'chain' || fx.k === 'resolve' || fx.k === 'resolved' || fx.k === 'negated' || fx.k === 'lunge' || fx.k === 'hit' || fx.k === 'break');
   const [floats, setFloats] = useState<{ id: number; seat: Seat; text: string; kind: 'dmg' | 'heal' }[]>([]);
   /** 공격 모션: 공격하는 카드가 직접 날아가 부딪힌다 */
   const [ghosts, setGhosts] = useState<Ghost[]>([]);
   // 드로우: 덱에서 패로 날아가는 카드, 그리고 도착할 때까지 숨겨 둘 패 자리
   const [draws, setDraws] = useState<{ id: number; code: number; mine: boolean; x1: number; y1: number; x2: number; y2: number; delay: number }[]>([]);
-  const [incoming, setIncoming] = useState<{ seat: Seat; from: number; until: number; base: number }[]>([]);
+  const [incoming, setIncoming] = useState<{ seat: Seat; from: number; until: number; base: number; wait?: boolean }[]>([]);
   // 표시 형식이 바뀔 때 카드 위에 잠깐 뜨는 방패 / 칼
   const [pops, setPops] = useState<{ id: number; to: 'atk' | 'def'; x: number; y: number; mine: boolean }[]>([]);
   const [lunge, setLunge] = useState<{ id: number; key: string; code: number; x1: number; y1: number; x2: number; y2: number; w: number; def: boolean } | null>(null);
@@ -444,13 +451,15 @@ export function DuelScreen({ ctl, onExit, anim = 'normal', autoPlace = false }: 
       playing.current = false;
       setFx(null);
       setFxView(null);
+      // 연출이 다 끝났는데 아직 기다리는 패 자리가 있으면 (연출이 버려진 경우) 그냥 보여 준다
+      setIncoming((x) => x.filter((y) => !y.wait));
       return;
     }
     playing.current = true;
     setFx(next);
     setFxView(next.view ?? null);
     next.run?.forEach((f) => f());
-    fxTimer.current = window.setTimeout(playNext, next.k === 'collapse' ? next.ms : FX_MS[next.k] * speed);
+    fxTimer.current = window.setTimeout(playNext, next.k === 'collapse' ? next.ms : next.k === 'draw' ? next.ms * speed : FX_MS[next.k] * speed);
   }, [speed]);
   const bosses = useBosses();
   useEffect(() => preloadBossArt(), []);
@@ -468,7 +477,19 @@ export function DuelScreen({ ctl, onExit, anim = 'normal', autoPlace = false }: 
     let graveOrder = 0;
     let sawAttack = false;
     let drawOrder = 0;
+    // 지금 처리 중인 전투: 박치기 연출, 대미지(hit), 파괴(break) 때 할 일
+    let battle: { lunge: Fx; view?: DuelView } | null = null;
+    let battleHit: (() => void)[] | null = null;
+    let battleBreak: (() => void)[] | null = null;
+    const closeBattle = () => {
+      if (!battle) return;
+      queue.current.push({ k: 'hit', view: battle.view, run: [...battleHit!, () => shake(false, 0)] });
+      if (battleBreak!.length) queue.current.push({ k: 'break', run: battleBreak! });
+      battle = battleHit = battleBreak = null;
+    };
     for (const ev of st.events) {
+      // 전투가 끝나는 지점 (다음 공격, 페이즈, 효과 발동 등) 에서 전투 연출을 마무리한다
+      if (battle && (ev.t === 'attack' || ev.t === 'phase' || ev.t === 'turn' || ev.t === 'activate' || ev.t === 'summon' || ev.t === 'draw')) closeBattle();
       // 효과음 (연출을 꺼도 소리는 난다)
       if (ev.t === 'summon') {
         // 에이스나 엑스트라 덱 몬스터가 나오면 배경음을 긴박한 곡으로 (듀얼이 끝날 때까지)
@@ -479,8 +500,12 @@ export function DuelScreen({ ctl, onExit, anim = 'normal', autoPlace = false }: 
       } else if (ev.t === 'activate' && !speed) ev.n >= 2 ? sfx.chain(ev.n) : sfx.activate();
       else if (ev.t === 'solving' && !speed) sfx.resolve();
       else if (ev.t === 'negated' && !speed) sfx.negate();
-      else if (ev.t === 'attack') sfx.attack();
-      else if (ev.t === 'damage') sfx.damage(ev.amount);
+      else if (ev.t === 'attack' && !speed) sfx.attack();
+      else if (ev.t === 'damage') {
+        const amt = ev.amount;
+        if (battleHit) battleHit.push(() => sfx.damage(amt));
+        else sfx.damage(amt);
+      }
       else if (ev.t === 'recover') sfx.heal();
       else if (ev.t === 'turn') sfx.turn(ev.seat === me);
       else if (ev.t === 'phase') sfx.phase();
@@ -491,26 +516,44 @@ export function DuelScreen({ ctl, onExit, anim = 'normal', autoPlace = false }: 
       } else if (ev.t === 'damage' || ev.t === 'recover') {
         const id = Math.random();
         const e = ev;
-        // 끝내기 연출 중이면 공격이 꽂힌 뒤에 숫자가 뜬다
-        window.setTimeout(() => {
+        const show = () => {
           setFloats((f) => [...f, { id, seat: e.seat, text: `${e.t === 'damage' ? '−' : '+'}${e.amount}`, kind: e.t === 'damage' ? 'dmg' : 'heal' }]);
           window.setTimeout(() => setFloats((f) => f.filter((x) => x.id !== id)), 1600);
-        }, floatDelay);
+        };
+        // 전투 대미지는 박치기가 끝난 뒤에, 끝내기 연출 중이면 공격이 꽂힌 뒤에
+        if (battleHit) battleHit.push(show);
+        else window.setTimeout(show, floatDelay);
       } else if (ev.t === 'attack') {
         sawAttack = true;
         const atk = st.view.players[ev.from.c].mzone[ev.from.s];
         // 에이스가 끝내기 공격을 할 것 같으면 데미지 계산 때까지 기다렸다가 전용 연출
         if (atk && FINISHERS[atk.code] && speed && lethalNow(st.view, ev.from, ev.to)) pendingFinish.current = { key: refKey(ev.from), code: atk.code, def: isDefense(atk.pos) };
-        else showLunge(ev.from, ev.to, atk?.code ?? 0, !!atk && isDefense(atk.pos));
+        else if (speed) {
+          // 박치기 → 대미지 → 파괴 순서로. 박치기하는 동안 필드는 공격 선언 때 모습
+          const e = ev;
+          const before = e.view?.players[e.from.c].mzone[e.from.s] ?? atk;
+          const lungeFx: Fx = { k: 'lunge', view: e.view, run: [() => sfx.attack(), () => showLunge(e.from, e.to, before?.code ?? 0, !!before && isDefense(before.pos))] };
+          queue.current.push(lungeFx);
+          battle = { lunge: lungeFx, view: e.view };
+          battleHit = [];
+          battleBreak = [];
+        } else showLunge(ev.from, ev.to, atk?.code ?? 0, !!atk && isDefense(atk.pos));
       } else if (ev.t === 'draw') {
         const e = ev;
         if (!speed) sfx.draw(e.seat === me);
         else {
-          const handLen = (st.view.players[e.seat].hand.length);
-          const k = drawOrder++;
-          const go = () => drawFly(e.seat, e.codes, handLen, solvingRun.current ? 0 : k);
-          if (solvingRun.current) solvingRun.current.push(go);
-          else go();
+          // 드로우는 연출 차례에 맞춰 날아온다. 그때까지 새 패 자리는 비워 둔다
+          const handLen = st.view.players[e.seat].hand.length;
+          const from = Math.max(0, handLen - e.codes.length);
+          setIncoming((x) => [...x.filter((y) => y.seat !== e.seat), { seat: e.seat, from, until: handLen, base: 0, wait: true }]);
+          const last = queue.current.at(-1);
+          const set = { seat: e.seat, codes: e.codes, handLen };
+          if (last && last.k === 'draw' && !last.sets.some((x) => x.seat === e.seat)) {
+            last.sets.push(set);
+            last.ms = Math.max(last.ms, e.codes.length * 140 + 760);
+          } else queue.current.push({ k: 'draw', sets: [set], ms: e.codes.length * 140 + 760, run: [] });
+          const fx = queue.current.at(-1) as Extract<Fx, { k: 'draw' }>;
+          fx.run = fx.sets.map((x) => () => drawFly(x.seat, x.codes, x.handLen, 0));
         }
       } else if (ev.t === 'pos') {
         const e = ev;
@@ -519,6 +562,7 @@ export function DuelScreen({ ctl, onExit, anim = 'normal', autoPlace = false }: 
           const pop = () => posPop(e.ref, e.to, e.seat);
           // 체인 처리 중이면 그 링크가 걷힐 때, 공격을 받아 뒤집힌 거면 공격이 꽂힐 즈음
           if (solvingRun.current) solvingRun.current.push(pop);
+          else if (battle) battle.lunge.run!.push(() => window.setTimeout(pop, 420));
           else if (sawAttack) window.setTimeout(pop, 420);
           else pop();
         }
@@ -528,6 +572,7 @@ export function DuelScreen({ ctl, onExit, anim = 'normal', autoPlace = false }: 
           const fly = () => graveFly(e.code, e.from, e.seat, e.destroyed, graveOrder++, e.pile ?? 'grave');
           // 체인 처리 중에 묘지로 간 카드는 그 링크가 걷힐 때 날아간다
           if (solvingRun.current) solvingRun.current.push(fly);
+          else if (battleBreak) battleBreak.push(fly);
           else fly();
         }
       } else if (ev.t === 'battle') {
@@ -599,9 +644,10 @@ export function DuelScreen({ ctl, onExit, anim = 'normal', autoPlace = false }: 
         else if (ev.how === 'special' && isExtraType(cardOf(ev.code))) queue.current.push({ k: 'xsummon', code: ev.code, seat: ev.seat });
       } else if (ev.t === 'turn') {
         // 새 턴이 오면 밀린 연출은 버린다
-        queue.current = [{ k: 'turn', turn: ev.turn, mine: ev.seat === me }];
+        queue.current = [...queue.current.filter((f) => f.k === 'draw' || f.k === 'lunge' || f.k === 'hit' || f.k === 'break'), { k: 'turn', turn: ev.turn, mine: ev.seat === me }];
       }
     }
+    closeBattle();
     queue.current.push(...bossAfter);
     if (queue.current.length > 40) queue.current = queue.current.slice(-40);
     // 승패가 났으면 (데미지·끝내기 연출 다음에) 진 쪽 카드가 부서지고 나서 결과 화면
@@ -1205,7 +1251,10 @@ export function DuelScreen({ ctl, onExit, anim = 'normal', autoPlace = false }: 
   };
 
   const incomingOf = (seat: Seat, i: number) => incoming.find((x) => x.seat === seat && i >= x.from && i < x.until);
-  const incomingAt = (seat: Seat, i: number) => (incomingOf(seat, i) ? ' incoming' : '');
+  const incomingAt = (seat: Seat, i: number) => {
+    const x = incomingOf(seat, i);
+    return x ? (x.wait ? ' incoming wait' : ' incoming') : '';
+  };
   const incomingDelay = (seat: Seat, i: number) => {
     const x = incomingOf(seat, i);
     return x ? x.base + (i - x.from) * 140 + 560 : 0;
@@ -1642,7 +1691,7 @@ function Collapse({ fx, me }: { fx: Extract<Fx, { k: 'collapse' }>; me: Seat }) 
 }
 
 function FxLayer({ fx, me, speed, bosses, onSkip }: { fx: Fx | null; me: Seat; speed: number; bosses: Map<number, Boss> | null; onSkip: () => void }) {
-  if (!fx) return null;
+  if (!fx || fx.k === 'draw' || fx.k === 'lunge' || fx.k === 'hit' || fx.k === 'break') return null;
   const boss = fx.k === 'boss' ? bosses?.get(fx.code) : undefined;
   return (
     <div key={fxKey(fx)} className={`fx-life fx-life-${fx.k}`} style={{ ['--dur' as string]: `${FX_MS[fx.k] * speed}ms` }}>
@@ -1686,6 +1735,7 @@ function BossCutIn({ fx, boss, me, onSkip }: { fx: Extract<Fx, { k: 'boss' }>; b
 }
 
 function FxBody({ fx, me }: { fx: Fx; me: Seat }) {
+  if (fx.k === 'draw' || fx.k === 'lunge' || fx.k === 'hit' || fx.k === 'break') return null;
   if (fx.k === 'collapse') return <Collapse fx={fx} me={me} />;
   if (fx.k === 'psummon')
     return (

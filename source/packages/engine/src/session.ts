@@ -901,7 +901,7 @@ export class DuelSession {
         const from = this.ref(m.card);
         const to = m.target ? this.ref(m.target) : null;
         this.perSeat((v) => `${this.who(m.card.controller, v)}: 공격 선언${to ? '' : ' (직접 공격)'}`, 'battle');
-        this.pushEvent(null, { t: 'attack', from, to });
+        this.pushViewEvent((view) => ({ t: 'attack', from, to, view }));
         return;
       }
       case OcgMessageType.BATTLE: {
