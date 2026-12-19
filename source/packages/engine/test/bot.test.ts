@@ -45,6 +45,36 @@ test('봇: 스카이블루 · 확격보 + 확격보 라우트 두 장으로 BA�
   expect(d.names(0, 'mzone')).toContain('확격보 · 스카이블루 BA');
 });
 
+test('봇: 스카이블루 · 확격보 한 장으로 BA까지 간다 (묘지로 보낸 라우트로 라우트를 하나 더)', async () => {
+  const d = await duel(
+    {
+      hand: ['스카이블루 · 확격보'],
+      deck: ['확격보 라우트', '확격보 라우트', '확격보 라우트', '플라워캣 · 확격보', '플라워캣 · 확격보', '확격보 끼야', '확격보 끼야', '스카이블루 · 확격보', '확격보 - 탈출', '확격보 - 확보', ...Array(10).fill(F)],
+      extra: ['확격보 · 차덕', '확격보 · 스카이블루 A', '확격보 · 스카이블루 B', '확격보 · 차몽', '확격보 · 스카이블루 BA'],
+    },
+    { deck: Array(20).fill(F) },
+    { first: 0 },
+  );
+  botTurn(d, 0, !!process.env.BOT_TRACE);
+  expect(d.s.errors.filter((e) => !e.includes('c0.lua'))).toEqual([]);
+  expect(d.names(0, 'mzone')).toContain('확격보 · 스카이블루 BA');
+});
+
+test('봇: 확격보 라우트 한 장으로 BA까지 간다 (② 서치로 스카이블루 · 확격보)', async () => {
+  const d = await duel(
+    {
+      hand: ['확격보 라우트'],
+      deck: ['확격보 라우트', '확격보 라우트', '스카이블루 · 확격보', '플라워캣 · 확격보', '플라워캣 · 확격보', '확격보 끼야', '확격보 끼야', '스카이블루 · 확격보', '확격보 - 탈출', '확격보 - 확보', ...Array(10).fill(F)],
+      extra: ['확격보 · 차덕', '확격보 · 스카이블루 A', '확격보 · 스카이블루 B', '확격보 · 차몽', '확격보 · 스카이블루 BA'],
+    },
+    { deck: Array(20).fill(F) },
+    { first: 0 },
+  );
+  botTurn(d, 0, !!process.env.BOT_TRACE);
+  expect(d.s.errors.filter((e) => !e.includes('c0.lua'))).toEqual([]);
+  expect(d.names(0, 'mzone')).toContain('확격보 · 스카이블루 BA');
+});
+
 test('봇: 스카이블루 · 확격보 한 장으로 B까지 간다', async () => {
   const d = await duel(
     { hand: ['스카이블루 · 확격보'], deck: ['확격보 라우트', '플라워캣 · 확격보', '확격보 끼야', ...Array(15).fill(F)], extra: ['확격보 · 차덕', '확격보 · 스카이블루 A', '확격보 · 스카이블루 B'] },

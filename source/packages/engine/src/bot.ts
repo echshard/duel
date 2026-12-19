@@ -485,6 +485,11 @@ export function botAnswer({ prompt: p, view, cards, mem }: BotInput): Answer {
       // 시선을 이미 발동했으면 (1턴에 1장) 스카이블루 ①은 시선 대신 레밍턴을 가져온다
       const sightUsed = mine.szone.some((c) => c && name(c.code) === D.sight) || mine.grave.some((c) => name(c.code) === D.sight);
       if (name(mem.lastCode) === D.sky && sightUsed) first = [D.rem, ...first.filter((n) => n !== D.sight && n !== D.rem)];
+      // 확격보 라우트 ② (일반 소환): 스카이블루 · 확격보가 아직 없으면 그걸 가져와 펜듈럼 존에 놓고 두 장 루트로
+      const hgbSkySeen = inHand(N.sky) || onField(N.sky) || mine.szone.some((c) => c && name(c.code) === N.sky);
+      if (name(mem.lastCode) === N.rout && !hgbSkySeen) first = [N.sky, N.cat, ...first];
+      // 스카이블루 · 확격보 한 장 시작: 묘지로 보낸 라우트 ①로 라우트를 하나 더 가져와 일반 소환까지 쓴다
+      else if (name(mem.lastCode) === N.rout && !onField(N.rout) && !inHand(N.rout) && !inHand(N.cat)) first = [N.rout, N.cat, ...first];
       const want = [...first, ...DH_WANTS, ...searchWants()];
       const score = (k: number) => {
         const i = want.indexOf(name(list[k].code));
