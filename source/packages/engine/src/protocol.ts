@@ -165,12 +165,17 @@ export type DuelEvent =
   | { t: 'attack'; from: CardRef; to: CardRef | null }
   /** 데미지 계산 (전투가 실제로 일어남) */
   | { t: 'battle'; from: CardRef; to: CardRef | null }
-  | { t: 'activate'; ref: CardRef; code: number; seat: Seat; n: number; desc: string }
-  | { t: 'solving'; n: number }
+  /** view: 그 순간의 필드 (체인을 한 단계씩 보여 주는 데 쓴다) */
+  | { t: 'activate'; ref: CardRef; code: number; seat: Seat; n: number; desc: string; view?: DuelView }
+  | { t: 'solving'; n: number; view?: DuelView }
+  /** 체인 n 처리가 끝난 직후 */
+  | { t: 'solved'; n: number; view?: DuelView }
   | { t: 'negated'; n: number }
   | { t: 'chainEnd' }
   | { t: 'summon'; code: number; seat: Seat; how: 'normal' | 'special' | 'flip' | 'pendulum' }
   | { t: 'turn'; turn: number; seat: Seat }
+  /** 표시 형식이 바뀜 (공격 받아 뒤집힌 경우 포함). to: 'def' 수비 / 'atk' 공격, flip: 뒷면에서 앞면으로 */
+  | { t: 'pos'; ref: CardRef; seat: Seat; to: 'atk' | 'def'; flip: boolean }
   | { t: 'phase'; phase: number }
   | { t: 'damage'; seat: Seat; amount: number }
   | { t: 'recover'; seat: Seat; amount: number }

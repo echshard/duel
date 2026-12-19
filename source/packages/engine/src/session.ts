@@ -702,6 +702,11 @@ export class DuelSession {
     if (seat === null || seat === 0) this.logs[0].push(entry);
     if (seat === null || seat === 1) this.logs[1].push(entry);
   }
+  /** 체인 연출용: 그 순간의 필드 모습을 자리별로 (숨김 정보는 각자 기준) 함께 담는다 */
+  private pushViewEvent(make: (view: DuelView) => DuelEvent): void {
+    if (!this.handle) return;
+    for (const seat of [0, 1] as Seat[]) this.pushEvent(seat, make(this.buildView(seat)));
+  }
   private pushEvent(seat: Seat | null, e: DuelEvent): void {
     if (seat === null || seat === 0) this.events[0].push(e);
     if (seat === null || seat === 1) this.events[1].push(e);
@@ -795,11 +800,15 @@ export class DuelSession {
         const ref = this.ref(m);
         const desc = this.descText(m.description);
         this.perSeat((v) => `${this.who(m.controller, v)}: 「${this.name(m.code)}」 발동${desc && desc !== '효과' ? ` (${desc})` : ''} [체인 ${m.chain_size}]`, 'activate');
-        this.pushEvent(null, { t: 'activate', ref, code: m.code, seat: this.seatOf(m.controller), n: m.chain_size, desc: desc && desc !== '효과' ? desc : '' });
+        const base = { t: 'activate' as const, ref, code: m.code, seat: this.seatOf(m.controller), n: m.chain_size, desc: desc && desc !== '효과' ? desc : '' };
+        this.pushViewEvent((view) => ({ ...base, view }));
         return;
       }
       case OcgMessageType.CHAIN_SOLVING:
-        this.pushEvent(null, { t: 'solving', n: m.chain_size });
+        this.pushViewEvent((view) => ({ t: 'solving', n: m.chain_size, view }));
+        return;
+      case OcgMessageType.CHAIN_SOLVED:
+        this.pushViewEvent((view) => ({ t: 'solved', n: m.chain_size, view }));
         return;
       case OcgMessageType.CHAIN_END:
         this.pushEvent(null, { t: 'chainEnd' });
@@ -844,9 +853,15 @@ export class DuelSession {
         }, 'move');
         return;
       }
-      case OcgMessageType.POS_CHANGE:
+      case OcgMessageType.POS_CHANGE: {
         this.perSeat((v) => `${this.who(m.controller, v)}: 「${this.name(m.code)}」 표시 형식 변경`, 'move');
+        const DEF = POS.FACEUP_DEFENSE | POS.FACEDOWN_DEFENSE;
+        const DOWN = POS.FACEDOWN_ATTACK | POS.FACEDOWN_DEFENSE;
+        const to = m.position & DEF ? 'def' : 'atk';
+        const flip = (m.prev_position & DOWN) !== 0 && (m.position & DOWN) === 0;
+        if (m.location & LOC.MZONE) this.pushEvent(null, { t: 'pos', ref: { c: this.seatOf(m.controller), l: m.location, s: m.sequence }, seat: this.seatOf(m.controller), to, flip });
         return;
+      }
       case OcgMessageType.DAMAGE: {
         const seat = this.seatOf(m.player);
         this.lp[seat] = Math.max(0, this.lp[seat] - m.amount);

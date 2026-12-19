@@ -64,14 +64,22 @@ type MenuAction = { label: string; answer: Answer };
 type FinishStyle = 'bs' | 'dh' | 'hgb';
 /** 마무리 공격 연출이 있는 카드: 스카이블루 • BC / 버그의 마인 / 확격보 · 스카이블루 BA */
 const FINISHERS: Record<number, FinishStyle> = { 100104: 'bs', 100213: 'dh', 100312: 'hgb' };
-type ChainLink = { code: number; seat: Seat; desc: string; ref: CardRef };
-type Fx =
+type ChainLink = { code: number; seat: Seat; desc: string; ref: CardRef; negated?: boolean };
+type Fx = FxBody & {
+  /** 이 연출이 도는 동안 보여 줄 필드 (체인을 한 단계씩 보여 주려고 엔진이 그 순간을 찍어 보낸 것) */
+  view?: DuelView;
+  /** 이 연출이 시작될 때 할 일 (소리, 묘지로 가는 카드 등) */
+  run?: (() => void)[];
+};
+type FxBody =
   /** 체인 2 이상이 쌓일 때: 지금까지의 체인을 가운데에 나란히 */
   | { k: 'chain'; links: ChainLink[] }
   /** 효과 발동 (체인 1 포함): 카드가 아래에서 올라와 무슨 효과인지 보여 준다 */
   | { k: 'act'; link: ChainLink; n: number }
   /** 체인 처리: n번 링크가 처리되는 중 */
   | { k: 'resolve'; links: ChainLink[]; n: number; negated?: boolean }
+  /** n번 링크 처리가 끝남: 그 카드가 체인에서 걷히고 필드에 결과가 나타난다 */
+  | { k: 'resolved'; links: ChainLink[]; n: number }
   /** 엑스트라 덱에서 소환 */
   | { k: 'xsummon'; code: number; seat: Seat }
   /** 펜듈럼 소환: 양쪽 스케일과 이번에 나온 몬스터들 */
@@ -86,7 +94,7 @@ type Fx =
   | { k: 'negated'; n: number };
 
 const SPEED: Record<AnimSpeed, number> = { normal: 1, fast: 0.45, off: 0 };
-const FX_MS: Record<Fx['k'], number> = { collapse: 2000, finish: 3600, act: 1700, chain: 1700, resolve: 750, xsummon: 1500, psummon: 2900, boss: 4200, turn: 1200, negated: 900 };
+const FX_MS: Record<Fx['k'], number> = { collapse: 2000, finish: 3600, act: 2100, chain: 2100, resolve: 1100, resolved: 850, xsummon: 1500, psummon: 2900, boss: 4200, turn: 1200, negated: 900 };
 /** 소환 방법 이름 (에이스 등장 연출의 작은 글씨) */
 const summonWord = (c: Card | undefined, how: string) => {
   if (how === 'pendulum') return '펜듈럼 소환';
@@ -106,7 +114,9 @@ const isExtraType = (c?: Card) => !!c && c.types.some((t) => t === 'fusion' || t
 /** 필드 몬스터의 공격력/수비력 판과 레벨·랭크·링크 배지. 카드가 수비 표시로 누워도 글자는 바로 선다. */
 function StatPlate({ view }: { view: CardView }) {
   const card = cardOf(view.code);
-  if (!card || isFaceDown(view.pos) || !card.types.includes('monster')) return null;
+  // 뒷면이어도 내가 아는 카드(내 세트 몬스터)면 공격력/수비력을 보여 준다. 모르는 카드는 code가 0이라 여기서 걸러진다
+  if (!card || !card.types.includes('monster')) return null;
+  const down = isFaceDown(view.pos);
   const isLink = card.types.includes('link');
   const def = !isLink && isDefense(view.pos);
   const tone = (v?: number, b?: number) => (v === undefined || b === undefined || v === b ? '' : v > b ? ' up' : ' dn');
@@ -126,12 +136,12 @@ function StatPlate({ view }: { view: CardView }) {
         </span>
       )}
       {view.overlays?.length ? <span className="zov" title={`엑시즈 소재 ${view.overlays.length}장`}>{view.overlays.length}</span> : null}
-      <span className="zplate">
-        <b className={`${def ? 'off' : 'on'}${tone(view.atk, view.baseAtk)}`}>{view.atk ?? '?'}</b>
+      <span className={`zplate${down ? ' down' : ''}`}>
+        <b className={`${def ? 'off' : 'on'}${tone(view.atk, view.baseAtk)}`}>{view.atk ?? card.atk ?? '?'}</b>
         {!isLink && (
           <>
             <i>/</i>
-            <b className={`${def ? 'on' : 'off'}${tone(view.def, view.baseDef)}`}>{view.def ?? '?'}</b>
+            <b className={`${def ? 'on' : 'off'}${tone(view.def, view.baseDef)}`}>{view.def ?? card.def ?? '?'}</b>
           </>
         )}
       </span>
@@ -372,13 +382,21 @@ export function DuelScreen({ ctl, onExit, anim = 'normal', autoPlace = false }: 
   const [panel, setPanel] = useState<{ seat: Seat; which: 'grave' | 'banished' | 'extra' } | null>(null);
   const [flashKeys, setFlashKeys] = useState<string[]>([]);
   const chainLinks = useRef<ChainLink[]>([]);
+  // 체인 링크 하나를 처리하는 동안 모아 둔 일 (그 링크가 걷힐 때 한꺼번에)
+  const solvingRun = useRef<(() => void)[] | null>(null);
+  const solvingFill = useRef<Fx[] | null>(null);
+  const solvingFrom = useRef(0);
   const [picks, setPicks] = useState<number[]>([]);
   const [zonePicks, setZonePicks] = useState<CardRef[]>([]);
   const [reveal, setReveal] = useState<Extract<DuelEvent, { t: 'reveal' }> | null>(null);
   const [fx, setFx] = useState<Fx | null>(null);
+  // 연출 중에 보여 줄 필드 (없으면 지금 상태)
+  const [fxView, setFxView] = useState<DuelView | null>(null);
   const [floats, setFloats] = useState<{ id: number; seat: Seat; text: string; kind: 'dmg' | 'heal' }[]>([]);
   /** 공격 모션: 공격하는 카드가 직접 날아가 부딪힌다 */
   const [ghosts, setGhosts] = useState<Ghost[]>([]);
+  // 표시 형식이 바뀔 때 카드 위에 잠깐 뜨는 방패 / 칼
+  const [pops, setPops] = useState<{ id: number; to: 'atk' | 'def'; x: number; y: number; mine: boolean }[]>([]);
   const [lunge, setLunge] = useState<{ id: number; key: string; code: number; x1: number; y1: number; x2: number; y2: number; w: number; def: boolean } | null>(null);
   const [phaseOpen, setPhaseOpen] = useState(false);
   const [logOpen, setLogOpen] = useState(false);
@@ -415,10 +433,13 @@ export function DuelScreen({ ctl, onExit, anim = 'normal', autoPlace = false }: 
     if (!next) {
       playing.current = false;
       setFx(null);
+      setFxView(null);
       return;
     }
     playing.current = true;
     setFx(next);
+    setFxView(next.view ?? null);
+    next.run?.forEach((f) => f());
     fxTimer.current = window.setTimeout(playNext, next.k === 'collapse' ? next.ms : FX_MS[next.k] * speed);
   }, [speed]);
   const bosses = useBosses();
@@ -435,6 +456,7 @@ export function DuelScreen({ ctl, onExit, anim = 'normal', autoPlace = false }: 
     const bossAfter: Fx[] = [];
     let floatDelay = 0;
     let graveOrder = 0;
+    let sawAttack = false;
     for (const ev of st.events) {
       // 효과음 (연출을 꺼도 소리는 난다)
       if (ev.t === 'summon') {
@@ -443,9 +465,9 @@ export function DuelScreen({ ctl, onExit, anim = 'normal', autoPlace = false }: 
         if (bosses?.has(ev.code) && ev.how !== 'flip') sfx.boss();
         else if (ev.how === 'pendulum' || (ev.how === 'special' && isExtraType(cardOf(ev.code)))) sfx.xsummon();
         else sfx.summon();
-      } else if (ev.t === 'activate') ev.n >= 2 ? sfx.chain(ev.n) : sfx.activate();
-      else if (ev.t === 'solving') sfx.resolve();
-      else if (ev.t === 'negated') sfx.negate();
+      } else if (ev.t === 'activate' && !speed) ev.n >= 2 ? sfx.chain(ev.n) : sfx.activate();
+      else if (ev.t === 'solving' && !speed) sfx.resolve();
+      else if (ev.t === 'negated' && !speed) sfx.negate();
       else if (ev.t === 'attack') sfx.attack();
       else if (ev.t === 'damage') sfx.damage(ev.amount);
       else if (ev.t === 'recover') sfx.heal();
@@ -464,12 +486,29 @@ export function DuelScreen({ ctl, onExit, anim = 'normal', autoPlace = false }: 
           window.setTimeout(() => setFloats((f) => f.filter((x) => x.id !== id)), 1600);
         }, floatDelay);
       } else if (ev.t === 'attack') {
+        sawAttack = true;
         const atk = st.view.players[ev.from.c].mzone[ev.from.s];
         // 에이스가 끝내기 공격을 할 것 같으면 데미지 계산 때까지 기다렸다가 전용 연출
         if (atk && FINISHERS[atk.code] && speed && lethalNow(st.view, ev.from, ev.to)) pendingFinish.current = { key: refKey(ev.from), code: atk.code, def: isDefense(atk.pos) };
         else showLunge(ev.from, ev.to, atk?.code ?? 0, !!atk && isDefense(atk.pos));
+      } else if (ev.t === 'pos') {
+        const e = ev;
+        if (!speed) e.to === 'def' ? sfx.guard() : sfx.blade();
+        else {
+          const pop = () => posPop(e.ref, e.to, e.seat);
+          // 체인 처리 중이면 그 링크가 걷힐 때, 공격을 받아 뒤집힌 거면 공격이 꽂힐 즈음
+          if (solvingRun.current) solvingRun.current.push(pop);
+          else if (sawAttack) window.setTimeout(pop, 420);
+          else pop();
+        }
       } else if (ev.t === 'toGrave') {
-        if (speed) graveFly(ev.code, ev.from, ev.seat, ev.destroyed, graveOrder++, ev.pile ?? 'grave');
+        if (speed) {
+          const e = ev;
+          const fly = () => graveFly(e.code, e.from, e.seat, e.destroyed, graveOrder++, e.pile ?? 'grave');
+          // 체인 처리 중에 묘지로 간 카드는 그 링크가 걷힐 때 날아간다
+          if (solvingRun.current) solvingRun.current.push(fly);
+          else fly();
+        }
       } else if (ev.t === 'battle') {
         const p = pendingFinish.current;
         if (p && p.key === refKey(ev.from)) {
@@ -492,16 +531,34 @@ export function DuelScreen({ ctl, onExit, anim = 'normal', autoPlace = false }: 
         // 발동한 카드는 언제나 필드에서 반짝인다. 체인 2부터는 체인이 쌓이는 연출
         chainLinks.current = [...chainLinks.current.slice(0, ev.n - 1), { code: ev.code, seat: ev.seat, desc: ev.desc, ref: ev.ref }];
         flash(refKey(ev.ref));
-        if (speed) queue.current.push(ev.n >= 2 ? { k: 'chain', links: chainLinks.current.slice() } : { k: 'act', link: chainLinks.current[0], n: 1 });
+        const n = ev.n;
+        if (speed) queue.current.push(n >= 2 ? { k: 'chain', links: chainLinks.current.slice(), view: ev.view, run: [() => sfx.chain(n)] } : { k: 'act', link: chainLinks.current[0], n: 1, view: ev.view, run: [() => sfx.activate()] });
       } else if (ev.t === 'negated') {
         const links = chainLinks.current;
-        if (speed && links.length >= 2) queue.current.push({ k: 'resolve', links: links.slice(0, ev.n), n: ev.n, negated: true });
-        else if (speed) queue.current.push({ k: 'negated', n: ev.n });
+        // 무효가 된 링크에 표시만 해 두고, 그 링크를 처리할 차례에 무효 장면을 보여 준다
+        if (links[ev.n - 1]) links[ev.n - 1] = { ...links[ev.n - 1], negated: true };
+        if (speed && links.length < 2) queue.current.push({ k: 'negated', n: ev.n, run: [() => sfx.negate()] });
       } else if (ev.t === 'solving') {
         const links = chainLinks.current;
         const l = links[ev.n - 1];
         if (l) flash(refKey(l.ref));
-        if (speed && links.length >= 2) queue.current.push({ k: 'resolve', links: links.slice(0, ev.n), n: ev.n });
+        if (speed) {
+          // 처리 시작: 체인이 여러 개면 지금 처리하는 링크를 가운데에 보여 준다. 필드는 아직 처리 전 모습
+          const neg = !!links[ev.n - 1]?.negated;
+          if (links.length >= 2) queue.current.push({ k: 'resolve', links: links.slice(0, ev.n), n: ev.n, negated: neg, view: ev.view, run: [neg ? () => sfx.negate() : () => sfx.resolve()] });
+          solvingRun.current = [];
+          solvingFill.current = [];
+          solvingFrom.current = queue.current.length;
+        }
+      } else if (ev.t === 'solved') {
+        if (speed && solvingRun.current) {
+          const links = chainLinks.current;
+          // 처리 중에 끼어든 연출(엑스트라 덱 소환 등)은 처리가 끝난 필드를 보여 준다
+          for (const f of queue.current.slice(solvingFrom.current)) if (f.k !== 'resolve') f.view ??= ev.view;
+          queue.current.push({ k: 'resolved', links: links.slice(0, ev.n), n: ev.n, view: ev.view, run: solvingRun.current });
+        }
+        solvingRun.current = null;
+        solvingFill.current = null;
       } else if (ev.t === 'chainEnd') chainLinks.current = [];
       if (!speed) continue;
       if (ev.t === 'summon') {
@@ -525,7 +582,7 @@ export function DuelScreen({ ctl, onExit, anim = 'normal', autoPlace = false }: 
       }
     }
     queue.current.push(...bossAfter);
-    if (queue.current.length > 12) queue.current = queue.current.slice(-12);
+    if (queue.current.length > 40) queue.current = queue.current.slice(-40);
     // 승패가 났으면 (데미지·끝내기 연출 다음에) 진 쪽 카드가 부서지고 나서 결과 화면
     if (st.result && !collapsed.current && speed) {
       collapsed.current = true;
@@ -578,6 +635,21 @@ export function DuelScreen({ ctl, onExit, anim = 'normal', autoPlace = false }: 
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, []);
+
+  /** 표시 형식 변경: 그 카드 위에 방패(수비) 또는 칼(공격)이 소리와 함께 뜬다 */
+  function posPop(ref: CardRef, to: 'atk' | 'def', seat: Seat) {
+    to === 'def' ? sfx.guard() : sfx.blade();
+    requestAnimationFrame(() => {
+      const arena = arenaRef.current;
+      const el = arena?.querySelector(`[data-ref="${refKey(ref)}"]`);
+      if (!arena || !el) return;
+      const box = arena.getBoundingClientRect();
+      const r = el.getBoundingClientRect();
+      const id = Math.random();
+      setPops((p) => [...p, { id, to, x: r.left + r.width / 2 - box.left, y: r.top + r.height / 2 - box.top, mine: seat === me }]);
+      window.setTimeout(() => setPops((p) => p.filter((x) => x.id !== id)), 1200);
+    });
+  }
 
   /** 묘지로 가는 카드: 나온 자리에서 묘지까지 날아가 사라진다 */
   function graveFly(code: number, from: CardRef, seat: Seat, destroyed: boolean, order: number, pile: 'grave' | 'banished' | 'extra' = 'grave') {
@@ -833,7 +905,8 @@ export function DuelScreen({ ctl, onExit, anim = 'normal', autoPlace = false }: 
   const detailNote = aliased?.nameAs ? `지금은 카드명이 「${nameOf(aliased.nameAs)}」로 취급됩니다.` : null;
 
   const opp = (1 - me) as Seat;
-  const v = st.view;
+  // 체인 연출 중에는 그 순간의 필드를, 끝나면 지금 필드를
+  const v = fxView ?? st.view;
   const P = v.players;
   const myTurn = v.turnPlayer === me;
   const clockLeft = (seat: Seat) => {
@@ -1250,6 +1323,24 @@ export function DuelScreen({ ctl, onExit, anim = 'normal', autoPlace = false }: 
             <line x1={drag.x0} y1={drag.y0} x2={drag.x} y2={drag.y} markerEnd="url(#atk-head)" />
           </svg>
         )}
+        {pops.map((p) => (
+          <span key={p.id} className={`pos-pop ${p.to} ${p.mine ? 'mine' : 'theirs'}`} style={{ left: p.x, top: p.y }} aria-hidden="true">
+            {p.to === 'def' ? (
+              <svg viewBox="0 0 48 56">
+                <path d="M24 3 L44 10 V27 C44 40 35 49 24 53 C13 49 4 40 4 27 V10 Z" />
+                <path className="pp-in" d="M24 11 L37 15.5 V27 C37 36 31.5 42 24 45 Z" />
+              </svg>
+            ) : (
+              <svg viewBox="0 0 48 56">
+                <path d="M24 2 L29 9 V36 H19 V9 Z" />
+                <path className="pp-in" d="M24 6 L26.5 10 V34 H24 Z" />
+                <path d="M12 36 H36 V41 H12 Z" />
+                <path d="M21.5 41 H26.5 V50 H21.5 Z" />
+                <circle cx="24" cy="52.5" r="3" />
+              </svg>
+            )}
+          </span>
+        ))}
         {ghosts.map((g) => (
           <div
             key={g.id}
@@ -1293,7 +1384,7 @@ export function DuelScreen({ ctl, onExit, anim = 'normal', autoPlace = false }: 
 
         <FxLayer fx={fx} me={me} speed={speed} bosses={bosses} onSkip={playNext} />
 
-        {!(dock && !fieldPick) && !(prompt?.kind === 'chain' && fx && (fx.k === 'act' || fx.k === 'chain' || fx.k === 'resolve')) && <PromptBar
+        {!(dock && !fieldPick) && !(prompt?.kind === 'chain' && fx && (fx.k === 'act' || fx.k === 'chain' || fx.k === 'resolve' || fx.k === 'resolved')) && <PromptBar
           prompt={prompt}
           fieldPick={!!fieldPick}
           picks={picks}
@@ -1327,7 +1418,7 @@ export function DuelScreen({ ctl, onExit, anim = 'normal', autoPlace = false }: 
         )}
       </div>
 
-      {prompt && !fieldPick && !(fx && (fx.k === 'act' || fx.k === 'chain' || fx.k === 'resolve' || fx.k === 'negated' || fx.k === 'xsummon' || fx.k === 'psummon' || fx.k === 'boss')) && <PromptDialog prompt={prompt} picks={picks} setPicks={setPicks} send={send} onInspect={setDetail} />}
+      {prompt && !fieldPick && !(fx && (fx.k === 'act' || fx.k === 'chain' || fx.k === 'resolve' || fx.k === 'resolved' || fx.k === 'negated' || fx.k === 'xsummon' || fx.k === 'psummon' || fx.k === 'boss')) && <PromptDialog prompt={prompt} picks={picks} setPicks={setPicks} send={send} onInspect={setDetail} />}
 
       {panel && (
         <SidePanel
@@ -1565,17 +1656,20 @@ function FxBody({ fx, me }: { fx: Fx; me: Seat }) {
       </div>
     );
   }
-  if (fx.k === 'chain' || fx.k === 'resolve') {
+  // 체인 하나짜리는 걷히는 장면 없이 필드만 바뀐다
+  if (fx.k === 'resolved' && fx.links.length < 2) return null;
+  if (fx.k === 'chain' || fx.k === 'resolve' || fx.k === 'resolved') {
     const newest = fx.k === 'chain' ? fx.links.length : fx.n;
+    const negated = fx.k === 'resolve' && fx.negated;
     return (
       <div className={`fx fx-chain-stack ${fx.k}`}>
-        <div className="cs-title">{fx.k === 'chain' ? `체인 ${fx.links.length}` : fx.negated ? `체인 ${fx.n} 무효` : `체인 ${fx.n} 처리`}</div>
+        <div className="cs-title">{fx.k === 'chain' ? `체인 ${fx.links.length}` : negated ? `체인 ${fx.n} 무효` : fx.k === 'resolved' ? `체인 ${fx.n} 처리 완료` : `체인 ${fx.n} 처리`}</div>
         <div className="cs-row">
           {fx.links.map((l, i) => (
             <div key={i} className={`cs-link ${l.seat === me ? 'mine' : 'theirs'}${i + 1 === newest ? ' now' : ''}`}>
               <Piece view={{ code: l.code, pos: POS.FACEUP_ATTACK }} size="lg" />
               <span className="cs-no">{i + 1}</span>
-              {fx.k === 'resolve' && i + 1 === newest && fx.negated && (
+              {i + 1 === newest && negated && (
                 <span className="cs-neg" aria-hidden="true">
                   <svg viewBox="0 0 24 24">
                     <circle cx="12" cy="12" r="9" />
@@ -1586,7 +1680,7 @@ function FxBody({ fx, me }: { fx: Fx; me: Seat }) {
             </div>
           ))}
         </div>
-        {fx.links[newest - 1] && <EffectNote link={fx.links[newest - 1]} who={fx.links[newest - 1].seat === me ? '나' : '상대'} n={newest} compact={fx.k === 'resolve'} />}
+        {fx.k !== 'resolved' && fx.links[newest - 1] && <EffectNote link={fx.links[newest - 1]} who={fx.links[newest - 1].seat === me ? '나' : '상대'} n={newest} compact={fx.k === 'resolve'} />}
       </div>
     );
   }

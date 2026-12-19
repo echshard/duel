@@ -202,6 +202,20 @@ export const sfx = {
   tick(urgent: boolean) {
     tone({ f: urgent ? 1760 : 1180, dur: 0.05, type: 'square', vol: urgent ? 0.07 : 0.045, cutoff: 3000 });
   },
+  /** 수비 표시가 됨: 방패에 부딪히는 묵직한 소리 */
+  guard() {
+    const t = now();
+    tone({ t, f: 220, f2: 140, dur: 0.22, type: 'triangle', vol: 0.28 });
+    tone({ t, f: 660, f2: 520, dur: 0.18, type: 'square', vol: 0.05, cutoff: 1800 });
+    noise({ t, dur: 0.14, from: 1800, to: 500, vol: 0.2, type: 'bandpass', q: 1.2 });
+  },
+  /** 공격 표시가 됨: 칼을 뽑는 금속성 소리 */
+  blade() {
+    const t = now();
+    noise({ t, dur: 0.28, from: 2500, to: 9000, vol: 0.16, type: 'bandpass', q: 3, a: 0.06 });
+    tone({ t: t + 0.05, f: 2400, f2: 3200, dur: 0.3, type: 'sine', vol: 0.07 });
+    tone({ t: t + 0.05, f: 3600, dur: 0.22, type: 'sine', vol: 0.035 });
+  },
   /** 채팅 도착 */
   chat() {
     tone({ f: 990, f2: 1320, dur: 0.09, type: 'sine', vol: 0.07 });
