@@ -198,6 +198,14 @@ export const sfx = {
     for (let i = 0; i < 4; i++) tone({ t: t + i * 0.03, f: 2400 + Math.random() * 2400, dur: 0.12, type: 'triangle', vol: 0.05 });
     tone({ t, f: 160, f2: 60, dur: 0.25, type: 'sine', vol: 0.2 });
   },
+  /** 듀얼 시간이 얼마 안 남았을 때 초마다 (마지막 3초는 높게) */
+  tick(urgent: boolean) {
+    tone({ f: urgent ? 1760 : 1180, dur: 0.05, type: 'square', vol: urgent ? 0.07 : 0.045, cutoff: 3000 });
+  },
+  /** 채팅 도착 */
+  chat() {
+    tone({ f: 990, f2: 1320, dur: 0.09, type: 'sine', vol: 0.07 });
+  },
   /** 카드를 필드에 놓기 */
   place() {
     noise({ dur: 0.12, from: 2200, to: 600, vol: 0.18, type: 'bandpass', q: 0.8 });

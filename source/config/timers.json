@@ -3,5 +3,9 @@
   "responseSeconds": 30,
   "rpsSeconds": 20,
   "reconnectSeconds": 60,
-  "timeoutWarnings": 1
+  "timeoutWarnings": 1,
+  "clockStartSeconds": 300,
+  "turnBonusSeconds": 60,
+  "oppTurnBonusSeconds": 30,
+  "clockMaxSeconds": 300
 }

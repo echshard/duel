@@ -21,6 +21,7 @@ import { CardDetail } from './CardDetail';
 import { CardPool } from './CardPool';
 import { MiniCard } from './CardFrame';
 import { Modal } from './Modal';
+import { DeckImportModal, DeckShareModal } from './DeckShare';
 import { DRAG_TYPE, type DragPayload } from './dnd';
 import './decks.css';
 
@@ -43,6 +44,8 @@ export function DeckEditor({ state, actions, toast, deckId, onBack }: Props) {
   const [importError, setImportError] = useState('');
   const [nameDraft, setNameDraft] = useState('');
   const [dropZone, setDropZone] = useState<DeckZone | null>(null);
+  // 휴대폰: 한 번에 한 화면 (덱 / 카드 추가)
+  const [mTab, setMTab] = useState<'deck' | 'pool'>('deck');
 
   const sortMode: SortMode = state.settings.deckSort ?? 'kind';
   const sorted = (ids: number[]) => sortIds(ids, CARDS_BY_ID, sortMode);
@@ -172,7 +175,12 @@ export function DeckEditor({ state, actions, toast, deckId, onBack }: Props) {
   const isLobbyDeck = state.selectedDeckId === deck.id;
 
   return (
-    <div className="editor dk">
+    <div className={`editor dk m-${mTab}`}>
+      {selected && <div className="ed-scrim" onClick={() => setSelected(null)} aria-hidden="true" />}
+      <div className={`ed-detail${selected ? ' open' : ''}`}>
+      <button type="button" className="ed-detail-x" onClick={() => setSelected(null)} aria-label="카드 정보 닫기">
+        ✕
+      </button>
       <CardDetail
         card={selected}
         actions={
@@ -191,6 +199,7 @@ export function DeckEditor({ state, actions, toast, deckId, onBack }: Props) {
           )
         }
       />
+      </div>
 
       <main className="deck-col">
         <div className="deck-bar ed-head">
@@ -218,7 +227,7 @@ export function DeckEditor({ state, actions, toast, deckId, onBack }: Props) {
               <button type="button" className={sortMode === 'name' ? 'on' : ''} aria-pressed={sortMode === 'name'} onClick={() => sortDeck('name')}>이름순</button>
             </div>
             <button type="button" className="dk-btn" onClick={() => setDialog('export')}>
-              덱 코드
+              공유
             </button>
             <button type="button" className={isLobbyDeck ? 'dk-btn on' : 'dk-btn gold'} disabled={isLobbyDeck} onClick={() => actions.selectDeck(deck.id)}>
               {isLobbyDeck ? '✓ 대전에 쓰는 덱' : '이 덱으로 대전'}
@@ -258,59 +267,27 @@ export function DeckEditor({ state, actions, toast, deckId, onBack }: Props) {
         }}
       />
 
-      {dialog === 'export' && (
-        <Modal title="덱 코드 내보내기" onClose={() => setDialog(null)}>
-          <p className="muted">이 문자열을 친구에게 보내면 같은 덱을 불러올 수 있습니다.</p>
-          <textarea className="code" readOnly value={encodeDeckCode(deck)} rows={4} onFocus={(e) => e.currentTarget.select()} />
-          <div className="modal-actions">
-            <button type="button" className="btn" onClick={() => setDialog(null)}>
-              닫기
-            </button>
-            <button
-              type="button"
-              className="btn primary"
-              onClick={() =>
-                navigator.clipboard
-                  .writeText(encodeDeckCode(deck))
-                  .then(() => toast('덱 코드를 복사했습니다.'))
-                  .catch(() => toast('복사하지 못했습니다. 글자를 직접 선택해 복사하세요.'))
-              }
-            >
-              복사
-            </button>
-          </div>
-        </Modal>
-      )}
+      <nav className="ed-tabs" aria-label="덱 편집 화면">
+        <button type="button" className={mTab === 'deck' ? 'on' : ''} aria-pressed={mTab === 'deck'} onClick={() => setMTab('deck')}>
+          내 덱 <b>{deck.main.length + deck.extra.length}</b>
+        </button>
+        <button type="button" className={mTab === 'pool' ? 'on' : ''} aria-pressed={mTab === 'pool'} onClick={() => setMTab('pool')}>
+          카드 넣기
+        </button>
+      </nav>
+
+      {dialog === 'export' && <DeckShareModal deck={deck} toast={toast} onClose={() => setDialog(null)} />}
 
       {dialog === 'import' && (
-        <Modal title="덱 코드 불러오기" onClose={() => setDialog(null)}>
-          <p className="muted">CD1.로 시작하는 덱 코드를 붙여 넣으세요. 새 덱으로 저장됩니다.</p>
-          <textarea className="code" rows={4} value={importText} onChange={(e) => setImportText(e.target.value)} autoFocus />
-          {importError && <p className="error">{importError}</p>}
-          <div className="modal-actions">
-            <button type="button" className="btn" onClick={() => setDialog(null)}>
-              취소
-            </button>
-            <button
-              type="button"
-              className="btn primary"
-              disabled={!importText.trim()}
-              onClick={() => {
-                try {
-                  const d = decodeDeckCode(importText, KNOWN_IDS);
-                  const id = actions.createDeck('불러온 덱', { main: d.main, extra: d.extra });
-                  setActiveId(id);
-                  setDialog(null);
-                  toast(d.skipped.length ? `불러왔습니다. 없는 카드 ${d.skipped.length}종은 건너뛰었습니다.` : '덱을 불러왔습니다.');
-                } catch (err) {
-                  setImportError(err instanceof DeckCodeError ? err.message : '덱 코드를 읽지 못했습니다.');
-                }
-              }}
-            >
-              불러오기
-            </button>
-          </div>
-        </Modal>
+        <DeckImportModal
+          onClose={() => setDialog(null)}
+          onImport={(name, d, skipped) => {
+            const id = actions.createDeck(name, d);
+            setActiveId(id);
+            setDialog(null);
+            toast(skipped ? `불러왔습니다. 없는 카드 ${skipped}종은 건너뛰었습니다.` : '덱을 불러왔습니다.');
+          }}
+        />
       )}
 
       {dialog === 'rename' && (

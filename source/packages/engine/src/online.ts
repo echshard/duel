@@ -23,6 +23,7 @@ export type ClientMsg =
   | { t: 'duel.respond'; promptId: number; answer: Answer }
   | { t: 'duel.surrender' }
   | { t: 'settings'; chainMode: ChainMode }
+  | { t: 'chat'; text: string }
   | { t: 'ping' };
 
 export interface OpponentInfo {
@@ -31,6 +32,23 @@ export interface OpponentInfo {
   mainCount: number;
   extraCount: number;
 }
+
+export interface DuelClock {
+  left: [number, number];
+  running: Seat | null;
+  max: number;
+}
+
+export interface ChatLine {
+  id: number;
+  seat: Seat;
+  name: string;
+  text: string;
+  at: number;
+}
+
+/** 채팅 한 줄의 최대 글자 수 */
+export const CHAT_MAX = 120;
 
 export type ServerMsg =
   | { t: 'hello'; user: PublicUser }
@@ -43,7 +61,19 @@ export type ServerMsg =
   | { t: 'rps.result'; mine: Hand; theirs: Hand; outcome: 'win' | 'lose' | 'draw' }
   | { t: 'first.request'; deadline: number }
   | { t: 'first.waiting' }
-  | { t: 'duel.state'; seat: Seat; names: [string, string]; state: SeatState; deadline: number | null; serverNow: number }
+  | {
+      t: 'duel.state';
+      seat: Seat;
+      names: [string, string];
+      state: SeatState;
+      deadline: number | null;
+      serverNow: number;
+      /** 듀얼 시간: serverNow 시점의 자리별 남은 ms와 지금 줄어드는 자리 */
+      clock?: DuelClock;
+      /** 연결이 끊긴 자리의 재접속 마감 (서버 시각 ms) */
+      away?: [number | null, number | null];
+    }
+  | { t: 'chat'; lines: ChatLine[]; reset?: boolean }
   | { t: 'duel.end'; result: DuelResult; youWon: boolean | null; ratingChange: number | null; user: PublicUser | null }
   | { t: 'notice'; text: string }
   | { t: 'error'; message: string }

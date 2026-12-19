@@ -21,6 +21,7 @@ const CLIENT_DIST = join(root, 'apps/client/dist');
 
 const cards = cardsJson as Card[];
 const cardsById = new Map(cards.map((c) => [c.id, c]));
+const TIMER_DEFAULTS: Timers = { actionSeconds: 90, responseSeconds: 30, rpsSeconds: 20, reconnectSeconds: 60, timeoutWarnings: 1, clockStartSeconds: 300, turnBonusSeconds: 60, oppTurnBonusSeconds: 30, clockMaxSeconds: 300 };
 const readJson = <T>(p: string, fallback: T): T => {
   try {
     return JSON.parse(readFileSync(join(root, p), 'utf8')) as T;
@@ -28,7 +29,15 @@ const readJson = <T>(p: string, fallback: T): T => {
     return fallback;
   }
 };
-const timers = readJson<Timers>('config/timers.json', { actionSeconds: 90, responseSeconds: 30, rpsSeconds: 20, reconnectSeconds: 60, timeoutWarnings: 1 });
+// TIMERS 환경 변수(JSON)로 일부만 덮어쓸 수 있다 (시험용)
+const envTimers = (() => {
+  try {
+    return process.env.TIMERS ? (JSON.parse(process.env.TIMERS) as Partial<Timers>) : {};
+  } catch {
+    return {};
+  }
+})();
+const timers: Timers = { ...TIMER_DEFAULTS, ...readJson<Partial<Timers>>('config/timers.json', {}), ...envTimers };
 const banlist = (): Banlist => readJson<Banlist>('config/banlist.json', { name: '', limits: {} });
 
 // 무료 호스팅용: DATABASE_URL이 있으면 Postgres에 보관해 둔 저장 파일을 먼저 받아 온다
@@ -183,6 +192,8 @@ interface Conn {
   roomCode: string | null;
   deck: StoredDeck | null;
   msgTimes: number[];
+  /** 마지막으로 무엇이든 받은 시각. 오래 조용하면 끊긴 것으로 본다 (휴대폰이 잠들면 소켓이 반쯤 열린 채 남는다) */
+  seen: number;
 }
 const conns = new Map<number, Conn>();
 const matches = new Set<Match>();
@@ -282,6 +293,14 @@ setInterval(() => {
 }, 1000);
 
 const wss = new WebSocketServer({ server, path: '/ws', maxPayload: 16 * 1024 });
+// 응답 없는 연결 정리: 10초마다 ping, 30초 넘게 아무 소식이 없으면 끊고 재접속 대기로 넘긴다
+setInterval(() => {
+  const now = Date.now();
+  for (const c of conns.values()) {
+    if (now - c.seen > 30_000) c.ws.terminate();
+    else if (c.ws.readyState === c.ws.OPEN) c.ws.ping();
+  }
+}, 10_000).unref();
 wss.on('connection', (ws, req) => {
   const token = new URL(req.url ?? '/', 'http://x').searchParams.get('token');
   const user = db.userByToken(token);
@@ -296,7 +315,7 @@ wss.on('connection', (ws, req) => {
     leaveWaiting(old);
     old.ws.close(4000, 'replaced');
   }
-  const c: Conn = { ws, user, match: null, queuedAt: null, roomCode: null, deck: null, msgTimes: [] };
+  const c: Conn = { ws, user, match: null, queuedAt: null, roomCode: null, deck: null, msgTimes: [], seen: Date.now() };
   conns.set(user.id, c);
   send(c, { t: 'hello', user });
 
@@ -307,8 +326,10 @@ wss.on('connection', (ws, req) => {
     m.reconnect(m.seatOf(user.id)!, sender(user.id));
   }
 
+  ws.on('pong', () => (c.seen = Date.now()));
   ws.on('message', (raw) => {
     const now = Date.now();
+    c.seen = now;
     c.msgTimes = c.msgTimes.filter((t) => now - t < 1000);
     c.msgTimes.push(now);
     if (c.msgTimes.length > 20) return send(c, { t: 'error', message: '요청이 너무 많습니다.' });
@@ -335,6 +356,12 @@ function handle(c: Conn, msg: ClientMsg) {
   switch (msg.t) {
     case 'ping':
       return send(c, { t: 'pong' });
+    case 'chat': {
+      if (!m || seat === null || typeof msg.text !== 'string') return;
+      const err = m.sendChat(seat, msg.text);
+      if (err) send(c, { t: 'error', message: err });
+      return;
+    }
     case 'settings':
       if (m && seat !== null && ['auto', 'when-possible', 'always'].includes(msg.chainMode)) m.setChainMode(seat, msg.chainMode);
       return;

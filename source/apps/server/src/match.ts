@@ -1,7 +1,7 @@
 // 한 판의 대전: 가위바위보 → 선후공 선택 → 듀얼 → 결과. 서버 권위로 진행한다.
 import { DuelSession, type OcgCoreSync, type Seat } from '@core-duel/engine';
 import type { Answer, Prompt } from '@core-duel/engine/protocol';
-import type { ChainMode, Hand, PublicUser, ServerMsg } from '@core-duel/engine/online';
+import { CHAT_MAX, type ChainMode, type ChatLine, type DuelClock, type Hand, type PublicUser, type ServerMsg } from '@core-duel/engine/online';
 import type { Card } from '@core-duel/shared';
 
 export interface Timers {
@@ -10,6 +10,11 @@ export interface Timers {
   rpsSeconds: number;
   reconnectSeconds: number;
   timeoutWarnings: number;
+  /** 듀얼 시간(체스 시계): 처음 주어지는 시간, 자기 턴·상대 턴 시작에 더해지는 시간, 최대치 */
+  clockStartSeconds: number;
+  turnBonusSeconds: number;
+  oppTurnBonusSeconds: number;
+  clockMaxSeconds: number;
 }
 
 export interface MatchPlayer {
@@ -27,6 +32,9 @@ export interface MatchDeps {
   onEnd: (m: Match, winner: Seat | null, reason: string) => { ratingChange: [number | null, number | null]; users: [PublicUser | null, PublicUser | null] };
 }
 
+// 채팅 번호는 서버 전체에서 계속 커진다 (판이 바뀌어도 '읽음' 표시가 섞이지 않게)
+let chatSeq = Date.now() * 1000;
+
 type Phase = 'rps' | 'first' | 'duel' | 'ended';
 const HANDS: Hand[] = ['rock', 'paper', 'scissors'];
 const beats = (a: Hand, b: Hand) => (a === 'rock' && b === 'scissors') || (a === 'scissors' && b === 'paper') || (a === 'paper' && b === 'rock');
@@ -43,8 +51,15 @@ export class Match {
   private timer: ReturnType<typeof setTimeout> | null = null;
   private deadline: number | null = null;
   private reconnectTimers: [ReturnType<typeof setTimeout> | null, ReturnType<typeof setTimeout> | null] = [null, null];
-  private strikes: [number, number] = [0, 0];
   private lastPromptId = -1;
+  // 듀얼 시간: 자기가 골라야 할 때만 줄어든다. 다 쓰면 패배
+  private left: [number, number] = [0, 0];
+  private running: Seat | null = null;
+  private runSince = 0;
+  private clockTurn = 0;
+  private awayUntil: [number | null, number | null] = [null, null];
+  private chat: ChatLine[] = [];
+  private lastChat: [number, number] = [0, 0];
 
   constructor(ranked: boolean, players: [MatchPlayer, MatchPlayer], deps: MatchDeps) {
     this.ranked = ranked;
@@ -125,6 +140,10 @@ export class Match {
     s.setChainMode(0, this.players[0].chainMode);
     s.setChainMode(1, this.players[1].chainMode);
     this.session = s;
+    const start = this.deps.timers.clockStartSeconds * 1000;
+    this.left = [start, start];
+    this.running = null;
+    this.clockTurn = 0;
     s.start();
     this.afterChange();
   }
@@ -154,62 +173,98 @@ export class Match {
 
   private afterChange() {
     const s = this.session!;
+    this.settleClock();
     if (s.ended) {
       const r = s.duelResult!;
       this.finish(r.winner, r.reason);
       return;
     }
-    const p = s.currentPrompt;
-    if (p && p.id !== this.lastPromptId) {
-      this.lastPromptId = p.id;
-      this.startPromptTimer(p);
+    // 새 턴: 턴 주인 +60초, 상대 +30초 (최대치를 넘지 않음)
+    if (s.turnNumber !== this.clockTurn) {
+      this.clockTurn = s.turnNumber;
+      const t = this.deps.timers;
+      const max = t.clockMaxSeconds * 1000;
+      const ts = s.turnSeat;
+      this.left[ts] = Math.min(max, this.left[ts] + t.turnBonusSeconds * 1000);
+      this.left[1 - ts] = Math.min(max, this.left[1 - ts] + t.oppTurnBonusSeconds * 1000);
     }
+    const p = s.currentPrompt;
+    if (p && p.id !== this.lastPromptId) this.lastPromptId = p.id;
+    this.runClock(p ? p.player : null);
     this.pushState(0);
     this.pushState(1);
+  }
+
+  /** 지금까지 흐른 시간을 돌고 있던 시계에서 뺀다 */
+  private settleClock() {
+    if (this.running === null) return;
+    const now = Date.now();
+    this.left[this.running] = Math.max(0, this.left[this.running] - (now - this.runSince));
+    this.runSince = now;
+  }
+
+  private runClock(seat: Seat | null) {
+    this.settleClock();
+    this.clearTimer();
+    this.running = seat;
+    this.runSince = Date.now();
+    if (seat === null) return;
+    this.setTimer(this.runSince + this.left[seat], () => this.onClockOut(seat));
+  }
+
+  private onClockOut(seat: Seat) {
+    const s = this.session;
+    if (!s || s.ended || this.running !== seat) return;
+    this.settleClock();
+    if (this.left[seat] > 50) return this.runClock(seat); // 타이머가 조금 일찍 깨면 다시 건다
+    this.left[seat] = 0;
+    this.running = null;
+    s.forceEnd(seat, 'timeout', `${this.players[seat].user.name}의 듀얼 시간이 다 되었습니다.`);
+    this.afterChange();
+  }
+
+  clockView(): DuelClock {
+    const now = Date.now();
+    const left: [number, number] = [...this.left];
+    if (this.running !== null) left[this.running] = Math.max(0, left[this.running] - (now - this.runSince));
+    return { left, running: this.running, max: this.deps.timers.clockMaxSeconds * 1000 };
   }
 
   private pushState(seat: Seat) {
     if (!this.session || !this.players[seat].send) return;
     const st = this.session.stateFor(seat);
-    this.send(seat, { t: 'duel.state', seat, names: this.names(), state: st, deadline: this.deadline, serverNow: Date.now() });
+    const clock = this.clockView();
+    const deadline = clock.running === null ? null : Date.now() + clock.left[clock.running];
+    this.send(seat, { t: 'duel.state', seat, names: this.names(), state: st, deadline, serverNow: Date.now(), clock, away: [...this.awayUntil] });
   }
 
-  private startPromptTimer(p: Prompt) {
-    this.clearTimer();
-    const seat = p.player;
-    if (!this.players[seat].send) return; // 접속 끊긴 사람은 재접속 대기 중
-    const action = p.kind === 'idle' || p.kind === 'battle';
-    const sec = action ? this.deps.timers.actionSeconds : this.deps.timers.responseSeconds;
-    this.setTimer(Date.now() + sec * 1000, () => this.onTimeout(p));
-  }
-
-  private onTimeout(p: Prompt) {
-    const s = this.session;
-    if (!s || s.ended || s.currentPrompt?.id !== p.id) return;
-    const seat = p.player;
-    if (p.kind === 'idle' || p.kind === 'battle') {
-      this.strikes[seat]++;
-      if (this.strikes[seat] > this.deps.timers.timeoutWarnings) {
-        s.forceEnd(seat, 'timeout', `${this.players[seat].user.name}의 시간이 초과되었습니다.`);
-        this.afterChange();
-        return;
-      }
-      this.send(seat, { t: 'notice', text: '시간 초과 경고: 다음에 또 초과하면 패배합니다.' });
-      this.send((1 - seat) as Seat, { t: 'notice', text: '상대의 시간이 초과되어 턴을 넘깁니다.' });
-    }
-    const auto = autoAnswer(p);
-    if (!auto || s.respond(seat, auto, p.id)) {
-      s.forceEnd(seat, 'timeout', `${this.players[seat].user.name}의 시간이 초과되었습니다.`);
-    }
-    this.afterChange();
+  // ───── 채팅 ─────
+  sendChat(seat: Seat, raw: string): string | null {
+    if (this.phase === 'ended' && !this.session) return null;
+    const text = String(raw ?? '')
+      .replace(/[\u0000-\u001f\u007f\u200b-\u200f\u202a-\u202e\u2066-\u2069]/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .slice(0, CHAT_MAX);
+    if (!text) return null;
+    const now = Date.now();
+    if (now - this.lastChat[seat] < 800) return '채팅을 너무 빨리 보내고 있습니다.';
+    this.lastChat[seat] = now;
+    const line: ChatLine = { id: ++chatSeq, seat, name: this.players[seat].user.name, text, at: now };
+    this.chat.push(line);
+    if (this.chat.length > 60) this.chat.shift();
+    for (const s of [0, 1] as Seat[]) this.send(s, { t: 'chat', lines: [line] });
+    return null;
   }
 
   // ───── 접속 끊김 / 재접속 ─────
   disconnect(seat: Seat) {
     this.players[seat].send = null;
     if (this.phase === 'ended') return;
-    if (this.session?.currentPrompt?.player === seat) this.clearTimer();
-    this.send((1 - seat) as Seat, { t: 'notice', text: `상대의 연결이 끊겼습니다. ${this.deps.timers.reconnectSeconds}초 동안 기다립니다.` });
+    // 끊겨도 듀얼 시간은 그대로 흐른다. 정해진 시간 안에 돌아오지 않으면 패배
+    this.awayUntil[seat] = Date.now() + this.deps.timers.reconnectSeconds * 1000;
+    if (this.reconnectTimers[seat]) clearTimeout(this.reconnectTimers[seat]!);
+    this.pushState((1 - seat) as Seat);
     this.reconnectTimers[seat] = setTimeout(() => {
       if (this.players[seat].send || this.phase === 'ended') return;
       if (this.session && !this.session.ended) {
@@ -223,15 +278,16 @@ export class Match {
     this.players[seat].send = send;
     if (this.reconnectTimers[seat]) clearTimeout(this.reconnectTimers[seat]!);
     this.reconnectTimers[seat] = null;
+    this.awayUntil[seat] = null;
     this.send((1 - seat) as Seat, { t: 'notice', text: '상대가 다시 접속했습니다.' });
+    this.pushState((1 - seat) as Seat);
     const o = this.players[1 - seat];
     this.send(seat, { t: 'match.found', ranked: this.ranked, opponent: { name: o.user.name, rating: o.user.rating, mainCount: o.deck.main.length, extraCount: o.deck.extra.length } });
     if (this.phase === 'rps') this.send(seat, { t: 'rps.request', round: this.rpsRound, deadline: this.deadline ?? Date.now() });
     else if (this.phase === 'first') this.send(seat, seat === this.rpsWinner ? { t: 'first.request', deadline: this.deadline ?? Date.now() } : { t: 'first.waiting' });
     else if (this.phase === 'duel' && this.session) {
-      const p = this.session.currentPrompt;
-      if (p && p.player === seat) this.startPromptTimer(p);
       this.pushState(seat);
+      if (this.chat.length) this.send(seat, { t: 'chat', lines: this.chat, reset: true });
     }
   }
 
@@ -239,8 +295,11 @@ export class Match {
   private finish(winner: Seat | null, reason: string) {
     if (this.phase === 'ended') return;
     this.phase = 'ended';
+    this.settleClock();
+    this.running = null;
     this.clearTimer();
     for (const t of this.reconnectTimers) if (t) clearTimeout(t);
+    this.awayUntil = [null, null];
     const { ratingChange, users } = this.deps.onEnd(this, winner, reason);
     const result = this.session?.duelResult ?? { winner, reason: reason as never, text: reason === 'surrender' ? '상대가 항복했습니다.' : reason === 'disconnect' ? '상대의 연결이 끊겼습니다.' : '대전이 끝났습니다.' };
     for (const s of [0, 1] as Seat[]) {

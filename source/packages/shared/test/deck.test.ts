@@ -100,6 +100,16 @@ describe('덱 코드', () => {
     expect(back.skipped).toEqual([999999]);
   });
 
+  it('덱 이름과 공유 링크', () => {
+    const deck = { name: '내 BS|덱', main: mainOf(40), extra: [] as number[] };
+    const code = encodeDeckCode(deck);
+    const back = decodeDeckCode(`https://example.com/duel/#deck=${code}`, new Set(byId.keys()));
+    expect(back.name).toBe('내 BS 덱');
+    expect(back.main.length).toBe(40);
+    // 이름 없는 옛 코드도 읽힌다
+    expect(decodeDeckCode(encodeDeckCode({ main: deck.main, extra: [] })).name).toBe('');
+  });
+
   it('잘못된 코드는 오류', () => {
     expect(() => decodeDeckCode('hello')).toThrow(DeckCodeError);
     expect(() => decodeDeckCode('CD1.!!!')).toThrow(DeckCodeError);

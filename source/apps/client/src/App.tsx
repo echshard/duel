@@ -4,6 +4,7 @@ import { useAppState } from "./store";
 import { Lobby } from "./components/Lobby";
 import { DeckEditor } from "./components/DeckEditor";
 import { DeckList } from "./components/DeckList";
+import { takeDeckFromUrl } from "./components/DeckShare";
 import { Help } from "./components/Help";
 import { BanList } from "./components/BanList";
 import { Records } from "./components/Records";
@@ -15,6 +16,9 @@ import type { DuelController } from "./duel/controller";
 import { DuelScreen } from "./duel/DuelScreen";
 import { OnlineProvider, useOnline } from "./online/OnlineContext";
 import { PreDuelOverlay } from "./online/OnlinePanel";
+
+// 공유 링크로 들어왔으면 시작할 때 한 번만 읽는다
+const SHARED_DECK = takeDeckFromUrl();
 
 type Screen = "lobby" | "decks" | "editor" | "help" | "ban" | "records" | "duel";
 
@@ -29,7 +33,9 @@ export function App() {
 function Shell() {
   const { state, ...actions } = useAppState();
   const online = useOnline();
-  const [screen, setScreen] = useState<Screen>("lobby");
+  // 공유 링크(#deck=…)로 들어오면 덱 화면에서 불러오기 창을 연다
+  const [sharedDeck, setSharedDeck] = useState<string | null>(SHARED_DECK);
+  const [screen, setScreen] = useState<Screen>(() => (sharedDeck ? "decks" : "lobby"));
   const [editId, setEditId] = useState<string | null>(null);
   const editDeck = (id: string | null) => {
     setEditId(id);
@@ -146,7 +152,7 @@ function Shell() {
       {screen === "records" && <Records onBack={() => setScreen("lobby")} onWatch={watchReplay} />}
       {screen === "duel" && replayCtl && <ReplayBar ctl={replayCtl} onClose={exitDuel} />}
       {screen === "decks" && (
-        <DeckList state={state} actions={actions} toast={toast} onBack={() => setScreen("lobby")} onEdit={editDeck} />
+        <DeckList importCode={sharedDeck} onImportShown={() => setSharedDeck(null)} state={state} actions={actions} toast={toast} onBack={() => setScreen("lobby")} onEdit={editDeck} />
       )}
       {screen === "editor" && (
         <DeckEditor key={editId ?? "none"} state={state} actions={actions} toast={toast} deckId={editId} onBack={() => setScreen("decks")} />

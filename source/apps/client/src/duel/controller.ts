@@ -1,4 +1,5 @@
 import type { Answer, Seat, SeatState } from '@core-duel/engine/protocol';
+import type { ChatLine } from '@core-duel/engine/online';
 
 /** 듀얼 화면이 보는 상태. 로컬(한 화면 2인)과 온라인이 같은 형식 */
 export interface ControllerState {
@@ -16,6 +17,14 @@ export interface ControllerState {
   /** 응답 마감 (서버 시계 기준을 로컬 시계로 환산한 ms) */
   deadline?: number | null;
   error?: string | null;
+  /** 온라인: 듀얼 시간. at(로컬 ms) 시점의 자리별 남은 ms */
+  clock?: { left: [number, number]; running: Seat | null; max: number; at: number } | null;
+  /** 온라인: 연결이 끊긴 자리의 재접속 마감 (로컬 ms) */
+  away?: [number | null, number | null];
+  /** 온라인: 대전 채팅 */
+  chat?: ChatLine[];
+  /** 온라인: 서버와 연결되어 있는지 */
+  online?: boolean;
 }
 
 export interface DuelController {
@@ -26,4 +35,6 @@ export interface DuelController {
   /** 로컬: 가림막을 걷고 다음 사람 화면으로 */
   uncover(): void;
   dispose(): void;
+  /** 온라인: 채팅 보내기 */
+  chat?(text: string): void;
 }

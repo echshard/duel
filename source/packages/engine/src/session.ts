@@ -274,6 +274,14 @@ export class DuelSession {
   get duelResult(): DuelResult | null {
     return this.result;
   }
+  /** 지금 몇 번째 턴인지 (시작 전 0) */
+  get turnNumber(): number {
+    return this.turn;
+  }
+  /** 지금 턴을 진행하는 자리 */
+  get turnSeat(): Seat {
+    return this.seatOf(this.turnTeam);
+  }
 
   private seatLabel(seat: Seat): string {
     return this.opts.names?.[seat] || (seat === 0 ? '플레이어 1' : '플레이어 2');

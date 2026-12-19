@@ -44,6 +44,7 @@
 
 * { box-sizing: border-box; }
 body { margin: 0; min-width: 1280px; }
+@media (max-width: 760px) { body { min-width: 0; } }
 button, input, select, textarea { font: inherit; color: inherit; }
 button { cursor: pointer; }
 button:disabled { cursor: not-allowed; }
@@ -276,3 +277,15 @@ legend { font-weight: 600; margin-bottom: 6px; }
 .dk .treated.now, .duel .treated.now { background: rgba(242, 193, 78, 0.16); color: #f2c14e; }
 .radio-l { flex: none; white-space: nowrap; }
 .radio input { flex: none; }
+
+/* 덱 공유·불러오기 */
+.share-field { display: grid; gap: 4px; font-size: 12.5px; color: var(--muted, #8fa3b7); }
+.share-field input { width: 100%; height: 36px; padding: 0 10px; border: 1px solid var(--line); border-radius: 6px; font-size: 13px; background: inherit; color: inherit; }
+.share-field textarea { color: inherit; }
+.import-preview { display: grid; gap: 8px; }
+.ip-count { margin: 0; font-size: 13px; }
+.ip-bad { color: #ff8a7a; }
+.ip-list { list-style: none; margin: 0; padding: 0; max-height: 180px; overflow-y: auto; display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 4px 12px; font-size: 12.5px; }
+.ip-list li { display: flex; justify-content: space-between; gap: 6px; padding: 3px 0; border-bottom: 1px solid var(--line); }
+.ip-list li span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (max-width: 760px) { .share-field input { font-size: 16px; } }

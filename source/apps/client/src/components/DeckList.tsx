@@ -4,9 +4,13 @@ import { BANLIST, CARDS_BY_ID, KNOWN_IDS } from '../data';
 import type { AppActions, AppState } from '../store';
 import { MiniCard } from './CardFrame';
 import { Modal } from './Modal';
+import { DeckImportModal, DeckShareModal } from './DeckShare';
 import './decks.css';
 
 interface Props {
+  /** 공유 링크로 들어왔을 때 바로 불러오기 창에 넣을 덱 코드 */
+  importCode?: string | null;
+  onImportShown?: () => void;
   state: AppState;
   actions: AppActions;
   toast: (msg: string) => void;
@@ -26,7 +30,7 @@ export function coverOf(d: Deck): Card | null {
   return CARDS_BY_ID.get(ids[0]) ?? null;
 }
 
-export function DeckList({ state, actions, toast, onBack, onEdit }: Props) {
+export function DeckList({ importCode, onImportShown, state, actions, toast, onBack, onEdit }: Props) {
   const [selId, setSelId] = useState<string | null>(state.selectedDeckId ?? state.decks[0]?.id ?? null);
   const deck = state.decks.find((d) => d.id === selId) ?? state.decks[0];
   const [dialog, setDialog] = useState<Dialog>(null);
@@ -42,6 +46,12 @@ export function DeckList({ state, actions, toast, onBack, onEdit }: Props) {
     setErr('');
     setDialog(d);
   };
+  useEffect(() => {
+    if (!importCode) return;
+    open('import', importCode);
+    onImportShown?.();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [importCode]);
 
   return (
     <div className="decks dk">
@@ -53,7 +63,7 @@ export function DeckList({ state, actions, toast, onBack, onEdit }: Props) {
         <span className="dl-count">{state.decks.length}개</span>
         <div className="dl-top-actions">
           <button type="button" className="dk-btn" onClick={() => open('import')}>
-            덱 코드 불러오기
+            덱 불러오기
           </button>
           <button type="button" className="dk-btn primary" onClick={() => open('new', '새 덱')}>
             새 덱 만들기
@@ -132,7 +142,7 @@ export function DeckList({ state, actions, toast, onBack, onEdit }: Props) {
                 복제
               </button>
               <button type="button" className="dk-btn" onClick={() => open('export')}>
-                덱 코드
+                공유
               </button>
               <button type="button" className="dk-btn danger" onClick={() => open('delete')}>
                 삭제
@@ -221,59 +231,19 @@ export function DeckList({ state, actions, toast, onBack, onEdit }: Props) {
         </Modal>
       )}
 
-      {dialog === 'export' && deck && (
-        <Modal title="덱 코드" onClose={() => setDialog(null)}>
-          <p className="muted">이 문자열을 친구에게 보내면 같은 덱을 불러올 수 있습니다.</p>
-          <textarea className="code" readOnly value={encodeDeckCode(deck)} rows={4} onFocus={(e) => e.currentTarget.select()} />
-          <div className="modal-actions">
-            <button type="button" className="btn" onClick={() => setDialog(null)}>
-              닫기
-            </button>
-            <button
-              type="button"
-              className="btn primary"
-              onClick={() =>
-                navigator.clipboard
-                  .writeText(encodeDeckCode(deck))
-                  .then(() => toast('덱 코드를 복사했습니다.'))
-                  .catch(() => toast('복사하지 못했습니다. 글자를 직접 선택해 복사하세요.'))
-              }
-            >
-              복사
-            </button>
-          </div>
-        </Modal>
-      )}
+      {dialog === 'export' && deck && <DeckShareModal deck={deck} toast={toast} onClose={() => setDialog(null)} />}
 
       {dialog === 'import' && (
-        <Modal title="덱 코드 불러오기" onClose={() => setDialog(null)}>
-          <p className="muted">CD1.로 시작하는 덱 코드를 붙여 넣으세요. 새 덱으로 저장됩니다.</p>
-          <textarea className="code" rows={4} value={text} onChange={(e) => setText(e.target.value)} autoFocus />
-          {err && <p className="error">{err}</p>}
-          <div className="modal-actions">
-            <button type="button" className="btn" onClick={() => setDialog(null)}>
-              취소
-            </button>
-            <button
-              type="button"
-              className="btn primary"
-              disabled={!text.trim()}
-              onClick={() => {
-                try {
-                  const d = decodeDeckCode(text, KNOWN_IDS);
-                  const id = actions.createDeck('불러온 덱', { main: d.main, extra: d.extra });
-                  setSelId(id);
-                  setDialog(null);
-                  toast(d.skipped.length ? `불러왔습니다. 없는 카드 ${d.skipped.length}종은 건너뛰었습니다.` : '덱을 불러왔습니다.');
-                } catch (e) {
-                  setErr(e instanceof DeckCodeError ? e.message : '덱 코드를 읽지 못했습니다.');
-                }
-              }}
-            >
-              불러오기
-            </button>
-          </div>
-        </Modal>
+        <DeckImportModal
+          initial={text}
+          onClose={() => setDialog(null)}
+          onImport={(name, d, skipped) => {
+            const id = actions.createDeck(name, d);
+            setSelId(id);
+            setDialog(null);
+            toast(skipped ? `불러왔습니다. 없는 카드 ${skipped}종은 건너뛰었습니다.` : '덱을 불러왔습니다.');
+          }}
+        />
       )}
 
       {dialog === 'delete' && deck && (

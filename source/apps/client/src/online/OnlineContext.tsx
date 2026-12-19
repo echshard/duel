@@ -96,6 +96,9 @@ class OnlineDuel implements DuelController {
   surrender = () => {
     this.sendMsg({ t: 'duel.surrender' });
   };
+  chat = (text: string) => {
+    this.sendMsg({ t: 'chat', text });
+  };
   uncover = () => {};
   dispose = () => {
     this.listeners.clear();
@@ -123,6 +126,8 @@ export function OnlineProvider({ children }: { children: ReactNode }) {
   stRef.current = s;
   const retry = useRef<number>();
   const wantConn = useRef(false);
+  const tries = useRef(0);
+  const lastRecv = useRef(0);
 
   useEffect(() => {
     try {
@@ -178,18 +183,39 @@ export function OnlineProvider({ children }: { children: ReactNode }) {
             setS((x) => ({ ...x, duel: d, pre: null }));
           }
           const skew = Date.now() - m.serverNow;
-          d.patch({ seat: m.seat, names: m.names, st: m.state, deadline: m.deadline === null ? null : m.deadline + skew });
+          d.patch({
+            seat: m.seat,
+            names: m.names,
+            st: m.state,
+            deadline: m.deadline === null ? null : m.deadline + skew,
+            clock: m.clock ? { ...m.clock, at: Date.now() } : null,
+            away: m.away ? [m.away[0] === null ? null : m.away[0] + skew, m.away[1] === null ? null : m.away[1] + skew] : [null, null],
+            online: true,
+            status: null,
+          });
           return;
         }
         case 'duel.end': {
           const rc = m.ratingChange;
           const text = rc === null ? null : `레이팅 ${rc >= 0 ? '+' : ''}${rc}`;
           setS((x) => ({ ...x, user: m.user ?? x.user, pre: x.pre ? { ...x.pre, rps: null, first: null, ended: `${m.youWon === null ? '무승부' : m.youWon ? '승리' : '패배'}: ${m.result.text}` } : null }));
-          duelRef.current?.patch({ notice: text, deadline: null });
+          duelRef.current?.patch({ notice: text, deadline: null, clock: duelRef.current.get().clock ? { ...duelRef.current.get().clock!, running: null } : null, away: [null, null] });
           return;
         }
-        case 'notice':
-          duelRef.current?.patch({ notice: m.text });
+        case 'chat': {
+          const d = duelRef.current;
+          if (!d) return;
+          const prev = m.reset ? [] : d.get().chat ?? [];
+          const seen = new Set(prev.map((l) => l.id));
+          d.patch({ chat: [...prev, ...m.lines.filter((l) => !seen.has(l.id))].slice(-60) });
+          return;
+        }
+        case 'notice': {
+          const d = duelRef.current;
+          d?.patch({ notice: m.text });
+          // 안내는 6초 뒤 저절로 사라진다
+          window.setTimeout(() => d && d.get().notice === m.text && d.patch({ notice: null }), 6000);
+        }
           return setS((x) => ({ ...x, notice: m.text }));
         case 'error':
           if (duelRef.current) duelRef.current.patch({ error: m.message });
@@ -216,6 +242,8 @@ export function OnlineProvider({ children }: { children: ReactNode }) {
     }
     ws.current = sock;
     sock.onmessage = (e) => {
+      lastRecv.current = Date.now();
+      tries.current = 0;
       try {
         onMsg(JSON.parse(String(e.data)) as ServerMsg);
       } catch {
@@ -227,10 +255,18 @@ export function OnlineProvider({ children }: { children: ReactNode }) {
       ws.current = null;
       setS((x) => ({ ...x, conn: 'off', queueSince: null }));
       if (e.code === 4000) return; // 다른 탭에서 접속
-      duelRef.current?.patch({ status: '서버와 연결이 끊겼습니다. 다시 연결하는 중…' });
-      if (wantConn.current) retry.current = window.setTimeout(connect, 2000);
+      duelRef.current?.patch({ status: '연결이 끊겼습니다. 다시 연결하는 중… (1분 안에 돌아오면 듀얼이 이어집니다)', online: false });
+      if (wantConn.current) {
+        // 1초, 2초, 4초… 최대 8초 간격으로 다시 시도
+        const wait = Math.min(8000, 1000 * 2 ** tries.current++);
+        window.clearTimeout(retry.current);
+        retry.current = window.setTimeout(connect, wait);
+      }
     };
-    sock.onopen = () => duelRef.current?.patch({ status: null });
+    sock.onopen = () => {
+      lastRecv.current = Date.now();
+      duelRef.current?.patch({ status: null, online: true });
+    };
   }, [onMsg]);
 
   // 무료 서버는 한동안 접속이 없으면 잠든다. 깨어날 때까지 (최대 약 90초) 건강 확인을 되풀이한다
@@ -278,8 +314,31 @@ export function OnlineProvider({ children }: { children: ReactNode }) {
           if (code === 401) setS((x) => ({ ...x, token: null }));
         });
     }
-    const ping = window.setInterval(() => ws.current?.readyState === WebSocket.OPEN && ws.current.send('{"t":"ping"}'), 25000);
+    // 10초마다 ping. 25초 넘게 아무것도 못 받으면 죽은 연결로 보고 새로 붙는다
+    const ping = window.setInterval(() => {
+      const w = ws.current;
+      if (w?.readyState === WebSocket.OPEN) {
+        if (Date.now() - lastRecv.current > 25000) w.close();
+        else w.send('{"t":"ping"}');
+      }
+    }, 10000);
+    // 휴대폰에서 앱으로 돌아오거나 네트워크가 다시 잡히면 기다리지 않고 바로 다시 붙는다
+    const revive = () => {
+      if (!wantConn.current || document.visibilityState === 'hidden') return;
+      const w = ws.current;
+      if (!w || w.readyState === WebSocket.CLOSED || w.readyState === WebSocket.CLOSING) {
+        tries.current = 0;
+        window.clearTimeout(retry.current);
+        connect();
+      } else if (w.readyState === WebSocket.OPEN) w.send('{"t":"ping"}');
+    };
+    document.addEventListener('visibilitychange', revive);
+    window.addEventListener('online', revive);
+    window.addEventListener('focus', revive);
     return () => {
+      document.removeEventListener('visibilitychange', revive);
+      window.removeEventListener('online', revive);
+      window.removeEventListener('focus', revive);
       window.clearInterval(ping);
       window.clearTimeout(retry.current);
       wantConn.current = false;

@@ -8,6 +8,7 @@ import { type Boss, LiveArt, preloadBossArt, useBosses } from '../components/Liv
 import type { DuelController } from './controller';
 import { setBgm, sfx } from '../audio';
 import { effectClause } from './effectText';
+import { DuelChat } from './DuelChat';
 import './duel.css';
 
 export type AnimSpeed = 'normal' | 'fast' | 'off';
@@ -355,6 +356,12 @@ function Piece({
 }
 
 /* ───────────── 듀얼 화면 ───────────── */
+/** 초 → m:ss */
+function clockText(sec: number): string {
+  const t = Math.ceil(sec);
+  return `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`;
+}
+
 export function DuelScreen({ ctl, onExit, anim = 'normal', autoPlace = false }: { ctl: DuelController; onExit: () => void; anim?: AnimSpeed; autoPlace?: boolean }) {
   const s = useSyncExternalStore(ctl.subscribe, ctl.get);
   const st = s.st;
@@ -542,11 +549,23 @@ export function DuelScreen({ ctl, onExit, anim = 'normal', autoPlace = false }: 
   useEffect(() => {
     logRef.current?.scrollTo({ top: logRef.current.scrollHeight });
   }, [st?.log.length, logOpen]);
+  const ticking = !!s.deadline || s.clock?.running != null || !!s.away?.some((x) => x !== null);
   useEffect(() => {
-    if (!s.deadline) return;
+    if (!ticking) return;
     const t = window.setInterval(() => setNow(Date.now()), 250);
     return () => window.clearInterval(t);
-  }, [s.deadline]);
+  }, [ticking]);
+  // 내 듀얼 시간이 10초 이하로 남으면 초마다 째깍
+  const lastTick = useRef(-1);
+  useEffect(() => {
+    const c = s.clock;
+    if (!c || c.running !== s.seat || st?.result) return;
+    const sec = Math.ceil((c.left[c.running] - (now - c.at)) / 1000);
+    if (sec <= 10 && sec > 0 && sec !== lastTick.current) {
+      lastTick.current = sec;
+      sfx.tick(sec <= 3);
+    }
+  }, [now, s.clock, s.seat, st?.result]);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
@@ -817,7 +836,13 @@ export function DuelScreen({ ctl, onExit, anim = 'normal', autoPlace = false }: 
   const v = st.view;
   const P = v.players;
   const myTurn = v.turnPlayer === me;
-  const remain = s.deadline ? Math.max(0, (s.deadline - now) / 1000) : null;
+  const clockLeft = (seat: Seat) => {
+    const c = s.clock;
+    if (!c) return null;
+    return Math.max(0, c.left[seat] - (c.running === seat ? now - c.at : 0)) / 1000;
+  };
+  const running = s.clock && !st.result ? s.clock.running : null;
+  const remain = s.clock ? (running !== null ? clockLeft(running) : null) : s.deadline ? Math.max(0, (s.deadline - now) / 1000) : null;
   const chainNoByKey = new Map(v.chain.map((c, i) => [refKey(c.ref), i + 1]));
 
   const pickIndexByKey = new Map<string, number>();
@@ -1021,6 +1046,17 @@ export function DuelScreen({ ctl, onExit, anim = 'normal', autoPlace = false }: 
         <span className="plate-bar" aria-hidden="true">
           <span style={{ width: `${Math.max(0, Math.min(100, (lp / 8000) * 100))}%` }} />
         </span>
+        {s.clock && (() => {
+          const sec = clockLeft(seat) ?? 0;
+          const on = running === seat;
+          return (
+            <span className={`plate-clock${on ? ' on' : ''}${sec <= 30 ? ' low' : ''}${sec <= 10 ? ' crit' : ''}`} title="듀얼 시간: 내가 골라야 할 때만 줄어듭니다. 다 쓰면 패배" aria-label={`${mine ? '내' : '상대'} 듀얼 시간 ${clockText(sec)}`}>
+              <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="9" r="6" /><path d="M8 5.5V9l2.2 1.6M6.5 1.5h3" /></svg>
+              {clockText(sec)}
+            </span>
+          );
+        })()}
+        {s.away?.[seat] != null && <span className="plate-away">연결 끊김 {Math.max(0, Math.ceil(((s.away[seat] as number) - now) / 1000))}초</span>}
         {floats
           .filter((f) => f.seat === seat)
           .map((f) => (
@@ -1033,7 +1069,8 @@ export function DuelScreen({ ctl, onExit, anim = 'normal', autoPlace = false }: 
   };
 
   const canPhase = prompt?.kind === 'idle' || prompt?.kind === 'battle';
-  const ringTotal = prompt && (prompt.kind === 'idle' || prompt.kind === 'battle') ? 90 : 30;
+  const ringTotal = s.clock ? s.clock.max / 1000 : prompt && (prompt.kind === 'idle' || prompt.kind === 'battle') ? 90 : 30;
+  const oppAway = s.away?.[opp] ?? null;
 
   return (
     <div className={`duel${s.mode === 'replay' ? ' is-replay' : ''}${matKind && fieldPick ? ' mat-mode' : ''}`}>
@@ -1102,6 +1139,19 @@ export function DuelScreen({ ctl, onExit, anim = 'normal', autoPlace = false }: 
           ))}
         </div>
         {plate(opp)}
+        {oppAway !== null && !st.result && (
+          <div className="away-banner" role="status">
+            <b>상대의 연결이 끊겼습니다</b>
+            <span>{Math.max(0, Math.ceil((oppAway - now) / 1000))}초 안에 돌아오지 않으면 승리합니다. 상대의 듀얼 시간도 계속 흐릅니다.</span>
+          </div>
+        )}
+        {s.online === false && s.mode === 'online' && !st.result && (
+          <div className="away-banner me" role="status">
+            <b>연결이 끊겼습니다</b>
+            <span>다시 연결하는 중… 1분 안에 돌아오면 듀얼이 이어집니다.</span>
+          </div>
+        )}
+        {s.mode === 'online' && ctl.chat && <DuelChat lines={s.chat ?? []} me={me} names={s.names} send={(t) => ctl.chat!(t)} />}
 
         <div className="board-wrap">
           <div className={`board${myTurn ? ' my-turn' : ''}`}>
@@ -1163,12 +1213,12 @@ export function DuelScreen({ ctl, onExit, anim = 'normal', autoPlace = false }: 
             {remain !== null && (
               <svg className="ring" viewBox="0 0 100 100" aria-hidden="true">
                 <circle cx="50" cy="50" r="46" />
-                <circle cx="50" cy="50" r="46" className={remain <= 10 ? 'low' : ''} style={{ strokeDashoffset: 289 * (1 - Math.min(1, remain / ringTotal)) }} />
+                <circle cx="50" cy="50" r="46" className={`${remain <= (s.clock ? 30 : 10) ? 'low' : ''}${running !== null && running !== me ? ' theirs' : ''}`} style={{ strokeDashoffset: 289 * (1 - Math.min(1, remain / ringTotal)) }} />
               </svg>
             )}
             <span className="pb-turn">{v.turn}턴</span>
             <span className="pb-phase">{PHASE_LABEL[v.phase] ?? ''}</span>
-            {remain !== null && <span className="pb-time">{Math.ceil(remain)}</span>}
+            {remain !== null && <span className="pb-time">{s.clock ? clockText(remain) : Math.ceil(remain)}</span>}
           </button>
         </div>
 
