@@ -315,6 +315,7 @@ function Piece({
         view.disabled ? 'negated' : '',
         onClick ? '' : 'static',
         flash ? 'flash' : '',
+        chainNo ? 'in-chain' : '',
       ].join(' ')}
       onClick={onClick}
       onMouseEnter={onHover}

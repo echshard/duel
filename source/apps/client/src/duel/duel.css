@@ -1433,3 +1433,15 @@ button.pile:hover .pile-slot { transform: translateY(-2px); }
 @keyframes drawLand { 0% { opacity: 0; } 100% { opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .df-card { animation: none; display: none; } .hand-slot.incoming > .pc, .opp-slot.incoming > .pc { animation: none; } }
 @media (max-width: 760px) { .draw-fly { --sm: 1.06; } }
+
+/* ───────── 효과를 발동해 체인에 올라 있는 카드: 처리될 때까지 황금빛 테두리 ───────── */
+.pc.in-chain { box-shadow: 0 0 0 2px #ffd970, 0 0 0 4px rgba(242, 193, 78, 0.35), 0 0 18px 4px rgba(242, 193, 78, 0.75); animation: goldEdge 1.4s ease-in-out infinite; }
+.pc.in-chain:not(.sel)::before { content: ''; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; z-index: 1; background: conic-gradient(from var(--ga, 0deg), transparent 0 60%, rgba(255, 236, 170, 0.95) 75%, transparent 90%); -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask-composite: exclude; padding: 3px; animation: goldRun 1.8s linear infinite; }
+.pc.in-chain.flash { animation: cardFlash 0.9s ease-out, goldEdge 1.4s 0.9s ease-in-out infinite; }
+@property --ga { syntax: '<angle>'; inherits: false; initial-value: 0deg; }
+@keyframes goldRun { to { --ga: 360deg; } }
+@keyframes goldEdge {
+  0%, 100% { box-shadow: 0 0 0 2px #ffd970, 0 0 0 4px rgba(242, 193, 78, 0.3), 0 0 14px 3px rgba(242, 193, 78, 0.6); }
+  50% { box-shadow: 0 0 0 2px #fff1c2, 0 0 0 5px rgba(242, 193, 78, 0.45), 0 0 26px 7px rgba(242, 193, 78, 0.9); }
+}
+@media (prefers-reduced-motion: reduce) { .pc.in-chain, .pc.in-chain:not(.sel)::before { animation: none; } }
