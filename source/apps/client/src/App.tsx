@@ -163,6 +163,8 @@ function Shell() {
           onExit={exitDuel}
           anim={state.settings.animation}
           autoPlace={!!state.settings.autoPlace}
+          chainMode={state.settings.chainMode}
+          onChainMode={(m) => actions.updateSettings({ chainMode: m })}
         />
       )}
       {screen !== "duel" && <PreDuelOverlay />}

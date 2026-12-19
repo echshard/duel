@@ -9,6 +9,7 @@ import type { DuelController } from './controller';
 import { setBgm, sfx } from '../audio';
 import { effectClause } from './effectText';
 import { DuelChat } from './DuelChat';
+import type { ChainMode } from '@core-duel/engine/online';
 import './duel.css';
 
 export type AnimSpeed = 'normal' | 'fast' | 'off';
@@ -388,15 +389,40 @@ function nameFit(name: string): { f: number; two: boolean } {
   return r;
 }
 
+/** 체인 확인 방식 버튼: 자동 → 켜기 → 끄기 순서로 돈다 */
+const CHAIN_MODES: Record<ChainMode, { key: string; label: string; next: ChainMode; tip: string }> = {
+  'when-possible': { key: 'auto', label: '자동', next: 'always', tip: '체인할 수 있는 카드가 있을 때만 묻습니다' },
+  always: { key: 'on', label: '켜기', next: 'auto', tip: '상대가 무엇을 하든 매번 체인할지 묻습니다' },
+  auto: { key: 'off', label: '끄기', next: 'when-possible', tip: '체인할지 묻지 않고 넘깁니다' },
+};
+
 /** 초 → m:ss */
 function clockText(sec: number): string {
   const t = Math.ceil(sec);
   return `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`;
 }
 
-export function DuelScreen({ ctl, onExit, anim = 'normal', autoPlace = false }: { ctl: DuelController; onExit: () => void; anim?: AnimSpeed; autoPlace?: boolean }) {
+export function DuelScreen({
+  ctl,
+  onExit,
+  anim = 'normal',
+  autoPlace = false,
+  chainMode = 'when-possible',
+  onChainMode,
+}: {
+  ctl: DuelController;
+  onExit: () => void;
+  anim?: AnimSpeed;
+  autoPlace?: boolean;
+  chainMode?: ChainMode;
+  onChainMode?: (m: ChainMode) => void;
+}) {
   const s = useSyncExternalStore(ctl.subscribe, ctl.get);
   const st = s.st;
+  // 체인 확인 방식: 화면을 열 때 지금 설정을 듀얼에 알리고(온라인은 서버로), 듀얼 중에도 바꿀 수 있다
+  useEffect(() => {
+    ctl.setChainMode?.(chainMode);
+  }, [ctl, chainMode, s.mode === 'online' && s.online]);
   const [detail, setDetail] = useState<number | null>(null);
   /** 아래 행동 창: 고른 카드의 행동, 또는 엑스트라 덱에서 소환할 수 있는 몬스터 목록 */
   const [dock, setDock] = useState<{ key: string; actions: MenuAction[]; code: number } | { tray: 'extra'; seat: Seat } | null>(null);
@@ -1398,6 +1424,18 @@ export function DuelScreen({ ctl, onExit, anim = 'normal', autoPlace = false }: 
 
         {/* 페이즈 버튼 + 남은 시간 */}
         <div className="phase-dock" onClick={(e) => e.stopPropagation()}>
+          {s.mode !== 'replay' && onChainMode && !st.result && (
+            <button
+              type="button"
+              className={`chain-mode cm-${CHAIN_MODES[chainMode].key}`}
+              onClick={() => onChainMode(CHAIN_MODES[chainMode].next)}
+              title={CHAIN_MODES[chainMode].tip}
+              aria-label={`체인 확인: ${CHAIN_MODES[chainMode].label}. 누르면 ${CHAIN_MODES[CHAIN_MODES[chainMode].next].label}(으)로`}
+            >
+              <span className="cm-k">체인</span>
+              <b>{CHAIN_MODES[chainMode].label}</b>
+            </button>
+          )}
           {phaseOpen && canPhase && (
             <div className="phase-menu" role="menu">
               {prompt.kind === 'idle' && (

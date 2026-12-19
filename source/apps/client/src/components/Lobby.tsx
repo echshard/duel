@@ -23,9 +23,9 @@ interface Props {
 }
 
 const CHAIN_LABEL: Record<ChainMode, string> = {
-  auto: '자동 (묻지 않고 넘김)',
-  'when-possible': '발동할 수 있을 때만 확인',
-  always: '항상 확인',
+  'when-possible': '자동 — 체인할 수 있는 카드가 있을 때만 확인',
+  always: '켜기 — 항상 확인',
+  auto: '끄기 — 묻지 않고 넘김',
 };
 
 type Sheet = 'online' | 'local' | 'cpu' | 'settings' | 'deck' | null;

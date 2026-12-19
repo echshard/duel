@@ -156,6 +156,10 @@ export async function createLocalDuel(opts: LocalOptions): Promise<DuelControlle
       window.clearTimeout(botTimer);
       rebuild();
     },
+    setChainMode(mode: ChainMode) {
+      // 사람이 두는 자리에만 적용 (CPU 자리는 그대로)
+      for (const s of [0, 1] as Seat[]) if (s !== cpu) session.setChainMode(s, mode);
+    },
     uncover() {
       if (cover) seat = cover.nextSeat;
       cover = null;

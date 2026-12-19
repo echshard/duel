@@ -99,6 +99,9 @@ class OnlineDuel implements DuelController {
   chat = (text: string) => {
     this.sendMsg({ t: 'chat', text });
   };
+  setChainMode = (mode: ChainMode) => {
+    this.sendMsg({ t: 'settings', chainMode: mode });
+  };
   uncover = () => {};
   dispose = () => {
     this.listeners.clear();

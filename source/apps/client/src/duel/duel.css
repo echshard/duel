@@ -1506,3 +1506,16 @@ button.pile:hover .pile-slot { transform: translateY(-2px); }
   .my-hand { margin-bottom: calc(var(--hw) * -0.62); }
   .hand-slot:hover, .hand-slot:focus-within { transform: translateY(calc(var(--hw) * -0.7)) scale(1.12); }
 }
+
+/* ───────── 체인 확인 방식 (자동 / 켜기 / 끄기) ───────── */
+.chain-mode { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 12px 0 10px; border: 0; border-radius: 15px; background: rgba(14, 26, 40, 0.92); color: var(--tx); font-size: 12.5px; cursor: pointer; box-shadow: inset 0 0 0 1px #2a4562; }
+.chain-mode .cm-k { color: var(--tx-2); font-weight: 700; }
+.chain-mode b { font-weight: 800; min-width: 2.2em; text-align: left; }
+.chain-mode::before { content: ''; width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
+.chain-mode.cm-auto { color: #ffd970; }
+.chain-mode.cm-on { color: #6ff0a0; }
+.chain-mode.cm-off { color: #ff8a7a; }
+.chain-mode .cm-k { color: var(--tx-2); }
+.chain-mode:hover { box-shadow: inset 0 0 0 1px currentColor; }
+.chain-mode:focus-visible { outline: 2px solid var(--me); outline-offset: 2px; }
+@media (max-width: 760px), (max-height: 520px) { .chain-mode { height: 26px; font-size: 11.5px; padding: 0 9px 0 8px; } }

@@ -1,5 +1,5 @@
 import type { Answer, Seat, SeatState } from '@core-duel/engine/protocol';
-import type { ChatLine } from '@core-duel/engine/online';
+import type { ChainMode, ChatLine } from '@core-duel/engine/online';
 
 /** 듀얼 화면이 보는 상태. 로컬(한 화면 2인)과 온라인이 같은 형식 */
 export interface ControllerState {
@@ -37,4 +37,6 @@ export interface DuelController {
   dispose(): void;
   /** 온라인: 채팅 보내기 */
   chat?(text: string): void;
+  /** 듀얼 중에 체인 확인 방식 바꾸기 */
+  setChainMode?(mode: ChainMode): void;
 }
