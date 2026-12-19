@@ -1445,3 +1445,49 @@ button.pile:hover .pile-slot { transform: translateY(-2px); }
   50% { box-shadow: 0 0 0 2px #fff1c2, 0 0 0 5px rgba(242, 193, 78, 0.45), 0 0 26px 7px rgba(242, 193, 78, 0.9); }
 }
 @media (prefers-reduced-motion: reduce) { .pc.in-chain, .pc.in-chain:not(.sel)::before { animation: none; } }
+
+/* ───────── BA 끝내기 v4: 파랑·빨강 쌍둥이 에너지 → 융합 → 잔상 돌진 → X자 충돌 ───────── */
+.fin-hgb .fin-orb { display: none; }
+.ba-twin { position: absolute; left: 0; top: 0; width: 0; height: 0; animation: baSpin var(--dur, 3.6s) cubic-bezier(0.3, 0, 0.7, 1) both; }
+.ba-twin i { position: absolute; left: 0; top: 0; width: calc(var(--fw) * 0.62); height: calc(var(--fw) * 0.62); margin: calc(var(--fw) * -0.31); border-radius: 50%; mix-blend-mode: screen; animation: baOrbit var(--dur, 3.6s) cubic-bezier(0.3, 0, 0.7, 1) both; }
+.ba-twin i.b { background: radial-gradient(circle, #fff 0 14%, #57b8ff 32%, rgba(30, 110, 255, 0.45) 56%, transparent 72%); box-shadow: 0 0 calc(var(--fw) * 0.5) rgba(60, 150, 255, 0.85); --side: -1; }
+.ba-twin i.r { background: radial-gradient(circle, #fff 0 14%, #ff5a5a 32%, rgba(255, 30, 70, 0.45) 56%, transparent 72%); box-shadow: 0 0 calc(var(--fw) * 0.5) rgba(255, 60, 80, 0.85); --side: 1; }
+/* 두 공이 서로 반대편에서 반지름을 줄여 가며 돈다 */
+@keyframes baSpin { 0% { rotate: 0deg; } 40% { rotate: 1080deg; } 100% { rotate: 1080deg; } }
+@keyframes baOrbit {
+  0% { opacity: 0; transform: translateX(calc(var(--side) * var(--fw) * 2.6)) scale(0.6); }
+  6% { opacity: 1; }
+  24% { transform: translateX(calc(var(--side) * var(--fw) * 1.4)) scale(1); }
+  36% { opacity: 1; transform: translateX(calc(var(--side) * var(--fw) * 0.25)) scale(1.1); }
+  41% { opacity: 0; transform: translateX(0) scale(0.3); }
+  100% { opacity: 0; }
+}
+/* 융합: 보랏빛 섬광이 안으로 빨려 들었다 터진다 */
+.ba-merge { position: absolute; left: 0; top: 0; width: calc(var(--fw) * 4); height: calc(var(--fw) * 4); margin: calc(var(--fw) * -2); border-radius: 50%; background: radial-gradient(circle, #fff 0 8%, #d9a6ff 18%, rgba(150, 60, 255, 0.7) 34%, transparent 62%); mix-blend-mode: screen; opacity: 0; animation: baMerge var(--dur, 3.6s) ease-out both; }
+@keyframes baMerge { 0%, 36% { opacity: 0; transform: scale(1.6); } 40% { opacity: 1; transform: scale(0.35); } 46% { opacity: 1; transform: scale(1.1); } 56% { opacity: 0; transform: scale(1.6); } 100% { opacity: 0; } }
+/* 합쳐진 뒤 카드 둘레를 반대로 도는 파랑·빨강 고리 */
+.ba-halo { position: absolute; left: 0; top: 0; width: calc(var(--fw) * 2.3); height: calc(var(--fw) * 2.3); margin: calc(var(--fw) * -1.15); border-radius: 50%; border: 3px solid transparent; opacity: 0; animation: baHalo var(--dur, 3.6s) linear both; }
+.ba-halo.b { border-top-color: #7cc8ff; border-bottom-color: #2a7dff; box-shadow: 0 0 18px rgba(80, 160, 255, 0.7); --spin: 1; }
+.ba-halo.r { width: calc(var(--fw) * 2.7); height: calc(var(--fw) * 2.7); margin: calc(var(--fw) * -1.35); border-left-color: #ff8a8a; border-right-color: #ff2a4a; box-shadow: 0 0 18px rgba(255, 70, 90, 0.7); --spin: -1; }
+@keyframes baHalo { 0%, 40% { opacity: 0; transform: rotate(0) scale(0.4); } 46% { opacity: 1; transform: rotate(calc(var(--spin) * 120deg)) scale(1); } 57% { opacity: 1; transform: rotate(calc(var(--spin) * 420deg)) scale(0.9); } 62% { opacity: 0; transform: rotate(calc(var(--spin) * 520deg)) scale(1.4); } 100% { opacity: 0; } }
+/* 잔상: 같은 움직임을 조금씩 늦게, 파랑·빨강·보라로 */
+.fx-finish .fin-card.ba-ghost { z-index: 2; pointer-events: none; mix-blend-mode: screen; animation: baCharge var(--dur, 3.6s) both, baGhost var(--dur, 3.6s) both; }
+.ba-ghost.g1 { animation-delay: 45ms, 45ms; filter: drop-shadow(0 0 10px #3f9bff) hue-rotate(200deg) saturate(2); }
+.ba-ghost.g2 { animation-delay: 90ms, 90ms; filter: drop-shadow(0 0 10px #ff3f5a) hue-rotate(-30deg) saturate(2); }
+.ba-ghost.g3 { animation-delay: 135ms, 135ms; filter: drop-shadow(0 0 10px #b25cff) saturate(1.6); }
+@keyframes baGhost { 0%, 56% { opacity: 0; } 60% { opacity: 0.55; } 68% { opacity: 0.4; } 74% { opacity: 0; } 100% { opacity: 0; } }
+/* X자 베기: 파랑은 \, 빨강은 / 로 엇갈린다 */
+.ba-x { position: absolute; left: 0; top: 0; width: 0; height: 0; }
+.ba-x i { position: absolute; left: calc(var(--fw) * -2.4); top: calc(var(--fw) * -0.09); width: calc(var(--fw) * 4.8); height: calc(var(--fw) * 0.18); border-radius: 50%; mix-blend-mode: screen; opacity: 0; transform-origin: 50% 50%; animation: baSlash var(--dur, 3.6s) cubic-bezier(0.2, 0.8, 0.3, 1) both; }
+.ba-x i.b { background: linear-gradient(90deg, transparent, #9fd6ff 20%, #fff 50%, #3f9bff 80%, transparent); box-shadow: 0 0 22px #3f9bff, 0 0 44px rgba(63, 155, 255, 0.6); --ang: 38deg; }
+.ba-x i.r { background: linear-gradient(90deg, transparent, #ffb0b0 20%, #fff 50%, #ff3f5a 80%, transparent); box-shadow: 0 0 22px #ff3f5a, 0 0 44px rgba(255, 63, 90, 0.6); --ang: -38deg; animation-delay: 60ms; }
+@keyframes baSlash { 0%, 66% { opacity: 0; transform: rotate(var(--ang)) scaleX(0); } 69% { opacity: 1; transform: rotate(var(--ang)) scaleX(1.05); } 78% { opacity: 1; transform: rotate(var(--ang)) scaleX(1) scaleY(0.7); } 88% { opacity: 0; transform: rotate(var(--ang)) scaleX(1.15) scaleY(0.2); } 100% { opacity: 0; } }
+/* 충격파: 파랑이 먼저, 빨강이 뒤따라 크게 */
+.ba-shock { position: absolute; left: 0; top: 0; width: calc(var(--fw) * 1.4); height: calc(var(--fw) * 1.4); margin: calc(var(--fw) * -0.7); border-radius: 50%; opacity: 0; animation: baShock var(--dur, 3.6s) ease-out both; }
+.ba-shock.b { border: 4px solid #8ccfff; box-shadow: 0 0 24px #3f9bff, inset 0 0 24px #3f9bff; }
+.ba-shock.r { border: 4px solid #ff9a9a; box-shadow: 0 0 24px #ff3f5a, inset 0 0 24px #ff3f5a; animation-delay: 110ms; }
+@keyframes baShock { 0%, 67% { opacity: 0; transform: scale(0.2); } 70% { opacity: 1; transform: scale(0.6); } 90% { opacity: 0; transform: scale(4.2); } 100% { opacity: 0; } }
+/* 부딪히는 순간 화면이 왼쪽은 파랗게, 오른쪽은 붉게 갈라졌다 돌아온다 */
+.ba-split { position: absolute; inset: 0; pointer-events: none; background: linear-gradient(100deg, rgba(40, 120, 255, 0.55), rgba(40, 120, 255, 0.15) 45%, rgba(255, 40, 80, 0.15) 55%, rgba(255, 40, 80, 0.55)); mix-blend-mode: screen; opacity: 0; animation: baSplit var(--dur, 3.6s) ease-out both; }
+@keyframes baSplit { 0%, 67% { opacity: 0; } 69% { opacity: 1; } 80% { opacity: 0.35; } 92%, 100% { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .ba-twin, .ba-twin i, .ba-halo, .ba-ghost, .ba-x i, .ba-shock, .ba-split, .ba-merge { animation: none !important; opacity: 0 !important; } }

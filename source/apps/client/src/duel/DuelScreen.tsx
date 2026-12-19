@@ -390,6 +390,7 @@ export function DuelScreen({ ctl, onExit, anim = 'normal', autoPlace = false }: 
   const [panel, setPanel] = useState<{ seat: Seat; which: 'grave' | 'banished' | 'extra' } | null>(null);
   const [flashKeys, setFlashKeys] = useState<string[]>([]);
   const chainLinks = useRef<ChainLink[]>([]);
+  const curFx = useRef<Fx | null>(null);
   // 체인 링크 하나를 처리하는 동안 모아 둔 일 (그 링크가 걷힐 때 한꺼번에)
   const solvingRun = useRef<(() => void)[] | null>(null);
   const solvingFill = useRef<Fx[] | null>(null);
@@ -458,7 +459,9 @@ export function DuelScreen({ ctl, onExit, anim = 'normal', autoPlace = false }: 
     }
     playing.current = true;
     setFx(next);
-    setFxView(next.view ?? null);
+    // 이 연출에 찍힌 필드가 없으면, 뒤에 기다리는 연출의 (더 이른) 필드를 보여 준다. 최종 상태가 먼저 보였다가 되돌아가지 않게
+    setFxView(next.view ?? queue.current.find((f) => f.view)?.view ?? null);
+    curFx.current = next;
     next.run?.forEach((f) => f());
     fxTimer.current = window.setTimeout(playNext, next.k === 'collapse' ? next.ms : next.k === 'draw' ? next.ms * speed : FX_MS[next.k] * speed);
   }, [speed]);
@@ -484,7 +487,9 @@ export function DuelScreen({ ctl, onExit, anim = 'normal', autoPlace = false }: 
     let battleBreak: (() => void)[] | null = null;
     const closeBattle = () => {
       if (!battle) return;
-      queue.current.push({ k: 'hit', view: battle.view, run: [...battleHit!, () => shake(false, 0)] });
+      // 대미지 장면: 필드는 아직 공격 때 모습이지만 LP는 깎인 값으로
+      const hv = battle.view ? { ...battle.view, players: battle.view.players.map((p, i) => ({ ...p, lp: st.view.players[i].lp })) as typeof battle.view.players } : undefined;
+      queue.current.push({ k: 'hit', view: hv, run: [...battleHit!, () => shake(false, 0)] });
       if (battleBreak!.length) queue.current.push({ k: 'break', run: battleBreak! });
       battle = battleHit = battleBreak = null;
     };
@@ -659,6 +664,11 @@ export function DuelScreen({ ctl, onExit, anim = 'normal', autoPlace = false }: 
       queue.current.push({ k: 'collapse', losers, ms: 500 + n * 160 + 1100 });
     }
     if (!playing.current && queue.current.length) playNext();
+    // 이미 다른 연출이 돌고 있고 그 연출에 찍힌 필드가 없으면, 새로 쌓인 연출 직전 모습으로 붙잡아 둔다
+    else if (playing.current && !curFx.current?.view) {
+      const pending = queue.current.find((f) => f.view)?.view;
+      if (pending) setFxView(pending);
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [st]);
 
@@ -2004,8 +2014,30 @@ function Finisher({ fx, me }: { fx: Extract<Fx, { k: 'finish' }>; me: Seat }) {
       {fx.style === 'dh' && <span className="fin-beam" style={{ left: pos.ax + hx, top: pos.ay + hy, width: beamLen, transform: `rotate(${beamAng}deg)` }} />}
       {fx.style === 'hgb' && (
         <>
-          <span className="fin-orb blue" />
-          <span className="fin-orb red" />
+          {/* 파랑·빨강 두 에너지가 카드 둘레를 나선으로 돌며 모여들어 합쳐진다 */}
+          <div className="fin-at" style={{ left: pos.ax, top: pos.ay }}>
+            <span className="ba-twin" aria-hidden="true">
+              <i className="b" />
+              <i className="r" />
+            </span>
+            <span className="ba-merge" />
+            <span className="ba-halo b" />
+            <span className="ba-halo r" />
+          </div>
+          {/* 맞는 곳: 엇갈리는 두 줄기 X자 베기, 파랑·빨강 충격파 */}
+          <div className="fin-at" style={{ left: pos.tx, top: pos.ty }}>
+            <span className="ba-x" aria-hidden="true">
+              <i className="b" />
+              <i className="r" />
+            </span>
+            <span className="ba-shock b" />
+            <span className="ba-shock r" />
+          </div>
+          <span className="ba-split" aria-hidden="true" />
+          {/* 돌진할 때 남는 잔상 */}
+          <div className="fin-card ba-ghost g1" aria-hidden="true">{card}</div>
+          <div className="fin-card ba-ghost g2" aria-hidden="true">{card}</div>
+          <div className="fin-card ba-ghost g3" aria-hidden="true">{card}</div>
         </>
       )}
       <div className="fin-card">
