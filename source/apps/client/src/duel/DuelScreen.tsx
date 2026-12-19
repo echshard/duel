@@ -95,6 +95,8 @@ type FxBody =
   /** 테마 에이스 몬스터 등장 (라이브 일러스트) */
   | { k: 'boss'; code: number; seat: Seat; how: string }
   | { k: 'turn'; turn: number; mine: boolean }
+  /** 페이즈가 바뀜: 가운데를 가로지르는 얇은 바 */
+  | { k: 'phase'; name: string; en: string; mine: boolean }
   /** 듀얼이 끝남: 진 쪽의 필드 → 패 카드가 한 장씩 부서진다 (ms: 이 연출 길이) */
   | { k: 'collapse'; losers: Seat[]; ms: number }
   /** 테마 에이스의 마무리 공격 */
@@ -102,7 +104,7 @@ type FxBody =
   | { k: 'negated'; n: number };
 
 const SPEED: Record<AnimSpeed, number> = { normal: 1, fast: 0.45, off: 0 };
-const FX_MS: Record<Fx['k'], number> = { collapse: 2000, finish: 3600, act: 1700, chain: 1700, resolve: 1280, resolved: 1200, draw: 900, lunge: 860, hit: 650, break: 900, xsummon: 1500, psummon: 2900, boss: 4200, turn: 1200, negated: 900 };
+const FX_MS: Record<Fx['k'], number> = { collapse: 2000, finish: 3600, act: 1700, chain: 1700, resolve: 1280, resolved: 1200, draw: 900, phase: 900, lunge: 860, hit: 650, break: 900, xsummon: 1500, psummon: 2900, boss: 4200, turn: 1200, negated: 900 };
 /** 소환 방법 이름 (에이스 등장 연출의 작은 글씨) */
 const summonWord = (c: Card | undefined, how: string) => {
   if (how === 'pendulum') return '펜듈럼 소환';
@@ -391,6 +393,14 @@ function nameFit(name: string): { f: number; two: boolean } {
   return r;
 }
 
+/** 페이즈 바에 띄울 이름 (엔진 페이즈 값 → 한국어, 영어 작은 글씨) */
+const PHASE_BAR: Record<number, [string, string]> = {
+  0x04: ['메인 페이즈 1', 'MAIN PHASE 1'],
+  0x08: ['배틀 페이즈', 'BATTLE PHASE'],
+  0x100: ['메인 페이즈 2', 'MAIN PHASE 2'],
+  0x200: ['엔드 페이즈', 'END PHASE'],
+};
+
 /** 체인 확인 방식 버튼: 자동 → 켜기 → 끄기 순서로 돈다 */
 const CHAIN_MODES: Record<ChainMode, { key: string; label: string; next: ChainMode; tip: string }> = {
   'when-possible': { key: 'auto', label: '자동', next: 'always', tip: '체인할 수 있는 카드가 있을 때만 묻습니다' },
@@ -433,6 +443,9 @@ export function DuelScreen({
   const [flashKeys, setFlashKeys] = useState<string[]>([]);
   const chainLinks = useRef<ChainLink[]>([]);
   const curFx = useRef<Fx | null>(null);
+  // 사건을 읽어 가며 따라가는 '지금 턴의 주인' (한 묶음 안에 턴이 바뀌어도 페이즈 바 색이 맞게)
+  const turnSeat = useRef<Seat>(0);
+  const turnSeatInit = useRef(false);
   // 체인 링크 하나를 처리하는 동안 모아 둔 일 (그 링크가 걷힐 때 한꺼번에)
   const solvingRun = useRef<(() => void)[] | null>(null);
   const solvingFill = useRef<Fx[] | null>(null);
@@ -523,6 +536,10 @@ export function DuelScreen({
     let graveOrder = 0;
     let sawAttack = false;
     let drawOrder = 0;
+    if (!turnSeatInit.current) {
+      turnSeatInit.current = true;
+      turnSeat.current = st.view.turnPlayer;
+    }
     // 지금 처리 중인 전투: 박치기 연출, 대미지(hit), 파괴(break) 때 할 일
     let battle: { lunge: Fx; view?: DuelView } | null = null;
     let battleHit: (() => void)[] | null = null;
@@ -556,7 +573,12 @@ export function DuelScreen({
       }
       else if (ev.t === 'recover') sfx.heal();
       else if (ev.t === 'turn') sfx.turn(ev.seat === me);
-      else if (ev.t === 'phase') sfx.phase();
+      else if (ev.t === 'phase') {
+        sfx.phase();
+        // 드로우·스탠바이는 드로우 연출과 겹치니 빼고, 메인1·배틀·메인2·엔드만
+        const ph = PHASE_BAR[ev.phase];
+        if (speed && ph) queue.current.push({ k: 'phase', name: ph[0], en: ph[1], mine: turnSeat.current === me });
+      }
       if (ev.t === 'reveal') {
         setReveal(ev);
         const r = ev;
@@ -692,7 +714,8 @@ export function DuelScreen({
         else if (ev.how === 'special' && isExtraType(cardOf(ev.code))) queue.current.push({ k: 'xsummon', code: ev.code, seat: ev.seat });
       } else if (ev.t === 'turn') {
         // 새 턴이 오면 밀린 연출은 버린다
-        queue.current = [...queue.current.filter((f) => f.k === 'draw' || f.k === 'lunge' || f.k === 'hit' || f.k === 'break'), { k: 'turn', turn: ev.turn, mine: ev.seat === me }];
+        turnSeat.current = ev.seat;
+        queue.current = [...queue.current.filter((f) => f.k === 'draw' || f.k === 'lunge' || f.k === 'hit' || f.k === 'break' || f.k === 'phase'), { k: 'turn', turn: ev.turn, mine: ev.seat === me }];
       }
     }
     closeBattle();
@@ -1888,6 +1911,13 @@ function FxBody({ fx, me }: { fx: Fx; me: Seat }) {
         <span className="xs-ring" aria-hidden="true" />
         <Piece view={{ code: fx.code, pos: POS.FACEUP_ATTACK }} size="lg" />
         <b>{nameOf(fx.code)}</b>
+      </div>
+    );
+  if (fx.k === 'phase')
+    return (
+      <div className={`fx fx-phase ${fx.mine ? 'mine' : 'theirs'}`} role="status">
+        <span className="ph-en" aria-hidden="true">{fx.en}</span>
+        <b>{fx.name}</b>
       </div>
     );
   if (fx.k === 'turn')
