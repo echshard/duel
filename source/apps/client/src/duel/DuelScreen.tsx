@@ -161,6 +161,8 @@ function StatPlate({ view }: { view: CardView }) {
 type MatKind = 'L' | 'X' | 'S' | 'F' | 'M';
 function matKindOf(hint: string | null | undefined): MatKind | null {
   if (!hint) return null;
+  // "제거할 엑시즈 소재" (효과 비용) 같은 건 소환 소재 고르기가 아니다
+  if (hint.includes('제거')) return null;
   if (hint.includes('링크 소재')) return 'L';
   if (hint.includes('엑시즈 소재를 선택')) return 'X';
   if (hint.includes('싱크로 소재')) return 'S';
@@ -956,6 +958,9 @@ export function DuelScreen({
   // 소환 소재 고르기면 소재 종류 (링크/엑시즈/싱크로/융합/기타)
   const matKind = useMemo((): MatKind | null => {
     if (!prompt || (prompt.kind !== 'select' && prompt.kind !== 'unselect')) return null;
+    // 묘지·제외된 카드를 고르는 건 소환 소재가 아니라 효과 (예: 스카이블루 B ① 묘지의 카드를 소재로)
+    const cards = prompt.kind === 'select' ? prompt.cards : [...prompt.unselect, ...prompt.select];
+    if (cards.some((c) => c.ref.l & (LOC.GRAVE | LOC.REMOVED | LOC.DECK))) return null;
     return matKindOf(prompt.hint);
   }, [prompt]);
   // 싱크로 소재 / 의식 릴리스: 고른 카드의 레벨 합계와 목표
