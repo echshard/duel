@@ -34,7 +34,8 @@
 .duel-left .detail-text h3 { color: var(--tx-2); }
 .duel-left .detail-text p { color: var(--tx); font-size: 13px; }
 .duel-left .treated { background: #12343a; color: #8fe3ea; }
-.left-foot { display: flex; gap: 8px; padding: 10px 14px; border-top: 1px solid #1b2b3c; }
+.left-foot { flex: none; display: flex; gap: 8px; padding: 10px 14px; border-top: 1px solid #1b2b3c; }
+.left-foot .ghost.danger { min-width: 64px; }
 .ghost { flex: 1; background: #142233; border: 1px solid #24384d; color: var(--tx); border-radius: 6px; padding: 7px 10px; font-size: 13px; font-weight: 600; }
 .ghost:hover:not(:disabled) { border-color: var(--me); }
 .ghost.danger { color: #ff9c93; flex: 0 0 auto; }
@@ -854,6 +855,31 @@ button.pile:hover .pile-slot { transform: translateY(-2px); }
   .phase-dock { bottom: 8px; }
   .prompt-bar, .dock, .dock-extra { bottom: calc(var(--hw) * 1.1); width: auto; max-width: 70%; }
 }
+@media (max-width: 760px) and (orientation: portrait) {
+  /* 세로 휴대폰: 칸을 세로로 긴 직사각형으로 바꿔 가로폭을 아끼고, 그만큼 카드를 키운다 */
+  .duel {
+    --cw: clamp(30px, min(calc((100vw - 14px) / 9.3), 6.3vh), 60px);
+    --cell: calc(var(--cw) * 1.1);
+    --hw: clamp(56px, 19vw, 88px);
+  }
+  .zone { height: calc(var(--cw) * 1.52); border-radius: 6px; }
+  .board { gap: calc(var(--cw) * 0.1); padding: calc(var(--cw) * 0.14); transform: rotateX(8deg); }
+  .board-wrap { padding: 0 2px; }
+  .side { gap: calc(var(--cw) * 0.1); }
+  .row { gap: calc(var(--cw) * 0.08); }
+  .row.emz { gap: calc(var(--cell) * 2 + var(--cw) * 0.24); }
+  .zone .pc.def { transform: rotate(90deg) scale(0.76); }
+  .zone .pc.def:not(.static):hover { transform: rotate(90deg) scale(0.76); }
+  .pile .pc, .side-col .pc { --w: calc(var(--cw) * 0.96); }
+  .arena { grid-template-rows: calc(var(--cw) * 1.5) minmax(0, 1fr) calc(var(--hw) * 1.2); }
+  .opp-hand .pc { --w: calc(var(--cw) * 0.62); }
+  .my-hand { margin-bottom: calc(var(--hw) * -0.08); }
+  .hand-slot { margin: 0 calc(var(--hw) * -0.16); transform: rotate(calc(var(--i) * 1.6deg)) translateY(calc(var(--i) * var(--i) * 1.2px)); }
+  .hand-slot:hover, .hand-slot:focus-within { transform: translateY(calc(var(--hw) * -0.36)) scale(1.14); }
+  .plate-me { bottom: calc(var(--hw) * 1.25 + 6px); }
+  .phase-dock { bottom: calc(var(--hw) * 1.25 + 6px); }
+  .prompt-bar, .dock, .dock-extra { bottom: calc(var(--hw) * 1.25 + 64px); }
+}
 @keyframes sheetUp { from { transform: translateY(40px); opacity: 0; } }
 
 /* ───────── 소환 소재 고르기: 고른 카드 위에 기운이 모이고, 위쪽 띠에 표식이 켜진다 ───────── */
@@ -1171,9 +1197,9 @@ button.pile:hover .pile-slot { transform: translateY(-2px); }
 @media (max-width: 760px) { .lv-cells i { width: 13px; height: 13px; } .lv-num b { font-size: 18px; } }
 
 /* ───────── 묘지로 보내짐: 나온 자리에서 묘지로 빨려 들어간다 ───────── */
-.ghost { position: absolute; z-index: 24; pointer-events: none; width: 0; height: 0; }
-.ghost-body { position: absolute; left: 0; top: 0; transform: translate(-50%, -50%); animation: ghostFly 1.05s cubic-bezier(0.5, 0, 0.6, 1) both; animation-delay: var(--gdl, 0ms); }
-.ghost-body > .pc { --w: calc(var(--cw) * 1.02); box-shadow: 0 0 0 1.5px rgba(180, 140, 255, 0.8), 0 0 18px rgba(130, 80, 255, 0.6); }
+.gy-ghost { position: absolute; z-index: 24; pointer-events: none; width: 0; height: 0; }
+.gy-ghost-body { position: absolute; left: 0; top: 0; transform: translate(-50%, -50%); animation: ghostFly 1.05s cubic-bezier(0.5, 0, 0.6, 1) both; animation-delay: var(--gdl, 0ms); }
+.gy-ghost-body > .pc { --w: calc(var(--cw) * 1.02); box-shadow: 0 0 0 1.5px rgba(180, 140, 255, 0.8), 0 0 18px rgba(130, 80, 255, 0.6); }
 @keyframes ghostFly {
   0% { transform: translate(-50%, -50%) scale(1); opacity: 0; filter: none; }
   6% { opacity: 1; }
@@ -1182,8 +1208,8 @@ button.pile:hover .pile-slot { transform: translateY(-2px); }
   100% { transform: translate(calc(-50% + var(--dx)), calc(-50% + var(--dy) + 6px)) scale(0.4) rotate(-10deg); opacity: 0; filter: brightness(2.2) blur(3px); }
 }
 /* 파괴: 먼저 붉게 흔들리며 금이 간다 */
-.ghost.destroyed .ghost-body { animation-name: ghostBreak; animation-duration: 1.25s; }
-.ghost.destroyed .ghost-body > .pc { box-shadow: 0 0 0 2px #ff6b5b, 0 0 22px rgba(255, 50, 40, 0.8); }
+.gy-ghost.destroyed .gy-ghost-body { animation-name: ghostBreak; animation-duration: 1.25s; }
+.gy-ghost.destroyed .gy-ghost-body > .pc { box-shadow: 0 0 0 2px #ff6b5b, 0 0 22px rgba(255, 50, 40, 0.8); }
 @keyframes ghostBreak {
   0% { transform: translate(-50%, -50%); opacity: 1; filter: brightness(1); }
   6%, 18% { transform: translate(calc(-50% - 4px), -50%); filter: brightness(1.6) sepia(1) hue-rotate(-40deg) saturate(3); }
@@ -1192,14 +1218,14 @@ button.pile:hover .pile-slot { transform: translateY(-2px); }
   82% { transform: translate(calc(-50% + var(--dx)), calc(-50% + var(--dy))) scale(0.58) rotate(-8deg); opacity: 1; filter: brightness(1.3) saturate(0.6); }
   100% { transform: translate(calc(-50% + var(--dx)), calc(-50% + var(--dy) + 6px)) scale(0.4) rotate(-10deg); opacity: 0; filter: brightness(2.2) blur(3px); }
 }
-.ghost-crack { position: absolute; inset: 0; width: 100%; height: 100%; }
-.ghost-crack path { fill: none; stroke: #ffd2c8; stroke-width: 2; filter: drop-shadow(0 0 3px #ff3b2f); stroke-dasharray: 160; stroke-dashoffset: 160; animation: ghostCrack 0.3s ease-out forwards; animation-delay: var(--gdl, 0ms); }
+.gy-ghost-crack { position: absolute; inset: 0; width: 100%; height: 100%; }
+.gy-ghost-crack path { fill: none; stroke: #ffd2c8; stroke-width: 2; filter: drop-shadow(0 0 3px #ff3b2f); stroke-dasharray: 160; stroke-dashoffset: 160; animation: ghostCrack 0.3s ease-out forwards; animation-delay: var(--gdl, 0ms); }
 @keyframes ghostCrack { to { stroke-dashoffset: 0; } }
 /* 묘지에 닿을 때 보랏빛 혼불 */
-.ghost-land { position: absolute; left: var(--dx); top: var(--dy); width: calc(var(--cw) * 1.6); aspect-ratio: 1; transform: translate(-50%, -50%) scale(0.2); border-radius: 50%; background: radial-gradient(circle, rgba(255, 255, 255, 0.95) 0 8%, rgba(190, 140, 255, 0.85) 22%, rgba(110, 50, 230, 0.4) 45%, transparent 68%); mix-blend-mode: screen; opacity: 0; animation: ghostLand 1.05s ease-out both; animation-delay: var(--gdl, 0ms); }
-.ghost.destroyed .ghost-land { animation-duration: 1.25s; }
+.gy-ghost-land { position: absolute; left: var(--dx); top: var(--dy); width: calc(var(--cw) * 1.6); aspect-ratio: 1; transform: translate(-50%, -50%) scale(0.2); border-radius: 50%; background: radial-gradient(circle, rgba(255, 255, 255, 0.95) 0 8%, rgba(190, 140, 255, 0.85) 22%, rgba(110, 50, 230, 0.4) 45%, transparent 68%); mix-blend-mode: screen; opacity: 0; animation: ghostLand 1.05s ease-out both; animation-delay: var(--gdl, 0ms); }
+.gy-ghost.destroyed .gy-ghost-land { animation-duration: 1.25s; }
 @keyframes ghostLand { 0%, 74% { opacity: 0; transform: translate(-50%, -50%) scale(0.2); } 82% { opacity: 1; transform: translate(-50%, -50%) scale(1); } 100% { opacity: 0; transform: translate(-50%, -80%) scale(1.3); } }
-@media (prefers-reduced-motion: reduce) { .ghost { display: none; } }
+@media (prefers-reduced-motion: reduce) { .gy-ghost { display: none; } }
 .mb-over { align-self: center; margin-left: 4px; font-size: 12px; font-weight: 800; color: #ffb0a6; background: #5a1f1f; padding: 2px 7px; border-radius: 99px; }
 /* 선택 창이 떠 있을 때는 띠를 창 위쪽으로 */
 .duel:has(.dialog) .mat-banner { top: 4%; }
@@ -1207,10 +1233,10 @@ button.pile:hover .pile-slot { transform: translateY(-2px); }
 .pile-up { position: absolute; top: -8px; right: -6px; font-size: 10.5px; font-weight: 800; color: #2b1d02; background: linear-gradient(#ffe08a, #e0a83a); padding: 1px 6px; border-radius: 99px; box-shadow: 0 2px 6px rgba(0, 0, 0, 0.5); pointer-events: none; }
 .sp-up { margin-left: 6px; font-style: normal; font-size: 10.5px; font-weight: 800; color: #2b1d02; background: #f2c14e; padding: 1px 6px; border-radius: 99px; }
 /* 제외·엑스트라 덱으로 가는 카드는 색을 달리 */
-.ghost.to-banished .ghost-land { background: radial-gradient(circle, #fff 0 8%, rgba(160, 220, 255, 0.9) 22%, rgba(60, 140, 255, 0.4) 45%, transparent 68%); }
-.ghost.to-banished .ghost-body > .pc { box-shadow: 0 0 0 1.5px rgba(160, 220, 255, 0.9), 0 0 18px rgba(80, 160, 255, 0.7); }
-.ghost.to-extra .ghost-land { background: radial-gradient(circle, #fff 0 8%, rgba(255, 225, 140, 0.9) 22%, rgba(230, 160, 40, 0.45) 45%, transparent 68%); }
-.ghost.to-extra .ghost-body > .pc { box-shadow: 0 0 0 1.5px rgba(255, 225, 140, 0.9), 0 0 18px rgba(240, 180, 60, 0.7); }
+.gy-ghost.to-banished .gy-ghost-land { background: radial-gradient(circle, #fff 0 8%, rgba(160, 220, 255, 0.9) 22%, rgba(60, 140, 255, 0.4) 45%, transparent 68%); }
+.gy-ghost.to-banished .gy-ghost-body > .pc { box-shadow: 0 0 0 1.5px rgba(160, 220, 255, 0.9), 0 0 18px rgba(80, 160, 255, 0.7); }
+.gy-ghost.to-extra .gy-ghost-land { background: radial-gradient(circle, #fff 0 8%, rgba(255, 225, 140, 0.9) 22%, rgba(230, 160, 40, 0.45) 45%, transparent 68%); }
+.gy-ghost.to-extra .gy-ghost-body > .pc { box-shadow: 0 0 0 1.5px rgba(255, 225, 140, 0.9), 0 0 18px rgba(240, 180, 60, 0.7); }
 
 /* ───────── 끌어서 공격 ───────── */
 .zone.can-attack { touch-action: none; cursor: grab; }

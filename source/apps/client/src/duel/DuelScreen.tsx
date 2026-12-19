@@ -1203,21 +1203,21 @@ export function DuelScreen({ ctl, onExit, anim = 'normal', autoPlace = false }: 
         {ghosts.map((g) => (
           <div
             key={g.id}
-            className={`ghost to-${g.pile}${g.destroyed ? ' destroyed' : ''}`}
+            className={`gy-ghost to-${g.pile}${g.destroyed ? ' destroyed' : ''}`}
             aria-hidden="true"
             style={{ left: g.x1, top: g.y1, ['--dx' as string]: `${g.x2 - g.x1}px`, ['--dy' as string]: `${g.y2 - g.y1}px`, ['--gdl' as string]: `${g.delay}ms` }}
           >
-            <div className="ghost-body">
+            <div className="gy-ghost-body">
               <Piece view={{ code: g.code, pos: g.code ? POS.FACEUP_ATTACK : POS.FACEDOWN_DEFENSE }} size="md" />
               {g.destroyed && (
-                <svg className="ghost-crack" viewBox="0 0 100 140" preserveAspectRatio="none">
+                <svg className="gy-ghost-crack" viewBox="0 0 100 140" preserveAspectRatio="none">
                   <path d="M50 0 L44 40 L60 70 L42 100 L52 140" />
                   <path d="M44 40 L10 58" />
                   <path d="M60 70 L94 82" />
                 </svg>
               )}
             </div>
-            <span className="ghost-land" />
+            <span className="gy-ghost-land" />
           </div>
         ))}
         {lunge && (

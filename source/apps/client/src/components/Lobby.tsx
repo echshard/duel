@@ -6,6 +6,7 @@ import { CpuSetup, LocalSetup, type LocalStart } from './LocalSetup';
 import { CardFrame } from './CardFrame';
 import { OnlinePanel } from '../online/OnlinePanel';
 import { useOnline } from '../online/OnlineContext';
+import { usePresence } from '../online/presence';
 import './lobby.css';
 
 interface Props {
@@ -37,6 +38,7 @@ function keyCardOf(ids: number[]): Card | null {
 
 export function Lobby({ state, actions, goEdit, goDecks, goHelp, goBan, goRecords, onLocal, localBusy }: Props) {
   const online = useOnline();
+  const presence = usePresence(online.serverUrl);
   const [sheet, setSheet] = useState<Sheet>(null);
   const deck = state.decks.find((d) => d.id === state.selectedDeckId) ?? null;
   const v = deck ? validateDeck(deck, CARDS_BY_ID, BANLIST) : null;
@@ -67,6 +69,12 @@ export function Lobby({ state, actions, goEdit, goDecks, goHelp, goBan, goRecord
           <span className="hm-core">CORE</span>
           <span className="hm-duel">듀얼</span>
         </div>
+        {presence !== null && (
+          <span className="presence" title="지금 코어 듀얼을 열어 둔 사람 수">
+            <i aria-hidden="true" />
+            접속 중 <b>{presence}</b>명
+          </span>
+        )}
         <button type="button" className="me-chip" onClick={() => setSheet('online')}>
           <span className="me-avatar" aria-hidden="true">
             {(online.user?.name ?? '게').slice(0, 1)}

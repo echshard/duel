@@ -100,6 +100,15 @@ function serveStatic(req: IncomingMessage, res: ServerResponse): boolean {
   return true;
 }
 
+// 지금 사이트를 열어 둔 사람 수: 브라우저가 30초마다 알려 오고, 75초 안에 소식이 있으면 접속 중으로 센다
+const presence = new Map<string, number>();
+const PRESENCE_MS = 75_000;
+function onlineCount(): number {
+  const now = Date.now();
+  for (const [id, t] of presence) if (now - t > PRESENCE_MS) presence.delete(id);
+  return presence.size;
+}
+
 const server = createServer(async (req, res) => {
   const url = (req.url ?? '/').split('?')[0];
   if (req.method === 'OPTIONS') {
@@ -107,7 +116,15 @@ const server = createServer(async (req, res) => {
     return res.end();
   }
   try {
-    if (url === '/api/health') return json(res, 200, { ok: true });
+    if (url === '/api/health') return json(res, 200, { ok: true, online: onlineCount() });
+    if (url === '/api/presence' && req.method === 'POST') {
+      const b = (await readBody(req)) as { id?: string; leave?: boolean };
+      const id = String(b.id ?? '');
+      if (!/^[a-z0-9]{8,32}$/.test(id)) return json(res, 400, { error: 'bad id' });
+      if (b.leave) presence.delete(id);
+      else if (presence.has(id) || presence.size < 5000) presence.set(id, Date.now());
+      return json(res, 200, { online: onlineCount() });
+    }
     if (url === '/api/register' && req.method === 'POST') {
       const b = (await readBody(req)) as { name?: string; password?: string };
       const name = String(b.name ?? '').trim();

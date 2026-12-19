@@ -156,7 +156,7 @@ export function CpuSetup({ state, onStart, busy, myName }: { state: AppState; on
         ).map(([v, l, d]) => (
           <label key={v} className="radio" title={d}>
             <input type="radio" name="cpu-level" checked={level === v} onChange={() => setLevel(v)} />
-            {l} <small className="muted">{d}</small>
+            <span className="radio-l">{l}</span> <small className="muted">{d}</small>
           </label>
         ))}
       </fieldset>

@@ -274,3 +274,5 @@ legend { font-weight: 600; margin-bottom: 6px; }
 .mini.full { aspect-ratio: 1287 / 2000; background: #222 center / cover no-repeat; padding: 0; }
 .treated.now { background: #fff3d1; color: #6b4a00; font-weight: 700; }
 .dk .treated.now, .duel .treated.now { background: rgba(242, 193, 78, 0.16); color: #f2c14e; }
+.radio-l { flex: none; white-space: nowrap; }
+.radio input { flex: none; }
