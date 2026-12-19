@@ -1395,14 +1395,7 @@ export function DuelScreen({ ctl, onExit, anim = 'normal', autoPlace = false }: 
         {draws.map((d) => (
           <div key={d.id} className={`draw-fly${d.mine ? ' mine' : ''}`} aria-hidden="true" style={{ left: d.x1, top: d.y1, ['--dx' as string]: `${d.x2 - d.x1}px`, ['--dy' as string]: `${d.y2 - d.y1}px`, ['--ddl' as string]: `${d.delay}ms` }}>
             <div className="df-card">
-              <div className="df-back">
-                <Piece view={{ code: 0, pos: POS.FACEDOWN_DEFENSE }} size="md" />
-              </div>
-              {d.mine && d.code ? (
-                <div className="df-front">
-                  <Piece view={{ code: d.code, pos: POS.FACEUP_ATTACK }} size="md" />
-                </div>
-              ) : null}
+              <Piece view={d.mine && d.code ? { code: d.code, pos: POS.FACEUP_ATTACK } : { code: 0, pos: POS.FACEDOWN_ATTACK }} size="md" />
             </div>
           </div>
         ))}
@@ -1432,7 +1425,7 @@ export function DuelScreen({ ctl, onExit, anim = 'normal', autoPlace = false }: 
             style={{ left: g.x1, top: g.y1, ['--dx' as string]: `${g.x2 - g.x1}px`, ['--dy' as string]: `${g.y2 - g.y1}px`, ['--gdl' as string]: `${g.delay}ms` }}
           >
             <div className="gy-ghost-body">
-              <Piece view={{ code: g.code, pos: g.code ? POS.FACEUP_ATTACK : POS.FACEDOWN_DEFENSE }} size="md" />
+              <Piece view={{ code: g.code, pos: g.code ? POS.FACEUP_ATTACK : POS.FACEDOWN_ATTACK }} size="md" />
               {g.destroyed && (
                 <svg className="gy-ghost-crack" viewBox="0 0 100 140" preserveAspectRatio="none">
                   <path d="M50 0 L44 40 L60 70 L42 100 L52 140" />
