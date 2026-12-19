@@ -21,7 +21,7 @@ function botTurn(d: Duel, seat: Seat, trace = false) {
       continue;
     }
     const ans = botAnswer({ prompt: p, view: d.s.buildView(seat), cards: CARDS, mem });
-    if (trace) console.log(p.kind, p.hint ?? '', JSON.stringify(ans).slice(0, 80));
+    if (trace) console.log(p.kind, p.hint ?? '', JSON.stringify(ans).slice(0, 80), p.kind === 'select' && 'picks' in ans && ans.picks ? ans.picks.map((i) => CARDS.get(p.cards[i].code)?.name).join(',') + ' / ' + p.cards.map((c) => CARDS.get(c.code)?.name).join(',') : p.kind === 'unselect' && 'i' in ans && ans.i !== null ? CARDS.get(p.select[ans.i]?.code)?.name : '');
     // 메인 페이즈가 끝나면 멈춘다
     if (p.kind === 'idle' && 'phase' in ans) { if (trace) console.log('IDLE', JSON.stringify(p.actions.map((a) => a.act + ':' + a.card.code + ':' + (a.card.desc ?? '')))); break; }
     if (trace && p.kind === 'idle' && 'i' in ans) console.log('  ->', JSON.stringify(p.actions.find((a) => a.i === ans.i)?.card.code), p.actions.find((a) => a.i === ans.i)?.act, p.actions.find((a) => a.i === ans.i)?.card.desc ?? '');
@@ -78,4 +78,27 @@ test('봇: DH 스카이블루 · DH 시작으로 마인화 융합까지', async 
   expect(d.s.errors.filter((e) => !e.includes('c0.lua'))).toEqual([]);
   const m = d.names(0, 'mzone');
   expect(m.some((n) => n === '버그의 마인' || n === '가위의 마인' || n === 'DH D 가위')).toBe(true);
+});
+
+test('봇: DH 스카이블루 · DH 한 장 전개 (가위의 마인 + 버그의 마인)', async () => {
+  const brick = '확격보 - 격리';
+  const d = await duel(
+    {
+      hand: ['스카이블루 · DH', brick, brick, brick, brick],
+      deck: [
+        'DH 시선', 'DH 시선', '레밍턴 · DH', '레밍턴 · DH', '레밍턴 · DH', '플라워캣 · DH', '플라워캣 · DH', 'DH 리본', 'DH 리본',
+        'DH 시은', 'DH 시은', 'DH 차덕', 'DH 차덕', 'DH 차덕', '마인화', '마인화', '마인화', '스카이블루 · DH', '스카이블루 · DH',
+        'DH 버그', 'DH 리벤지', ...Array(5).fill(F),
+      ],
+      extra: ['DH D 고양이', 'DH D 고양이', 'DH D 가위', 'DH D 가위', '버그의 마인', '버그의 마인', '가위의 마인', '가위의 마인'],
+    },
+    { deck: Array(20).fill(F) },
+    { first: 0 },
+  );
+  botTurn(d, 0, !!process.env.BOT_TRACE);
+  expect(d.s.errors.filter((e) => !e.includes('c0.lua'))).toEqual([]);
+  const m = d.names(0, 'mzone');
+  if (process.env.BOT_TRACE) console.log('FIELD', m);
+  expect(m).toContain('가위의 마인');
+  expect(m).toContain('버그의 마인');
 });

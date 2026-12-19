@@ -64,7 +64,13 @@ const D = {
   fuse: '마인화',
   bug: '버그의 마인',
   sciMa: '가위의 마인',
+  sight: 'DH 시선',
+  ribbon: 'DH 리본',
+  revenge: 'DH 리벤지',
+  bugTrap: 'DH 버그',
 };
+/** DH 서치 기본 순서 */
+const DH_WANTS = [D.chaduk, D.fuse, D.rem, D.sight, D.sieun, D.cat];
 /** 공용 패 트랩 (어려움에서만) */
 const HANDTRAPS = ['스카이블루', '플라워캣', '라우트', '벨'];
 
@@ -77,9 +83,9 @@ const MATERIALS: Record<string, string[]> = {
   [N.BA]: [N.chamong, N.A, N.B, N.kiya, N.rout, N.sky, N.cat],
   [S.bell]: [S.A, S.H, S.D, S.sky, S.cat, S.rout],
   [S.ADH]: [S.A, S.D, S.H, S.bell],
-  [D.scissors]: [D.cat, D.sky, D.chaduk, D.rem],
+  [D.scissors]: [D.cat2, D.cat, D.sky, D.chaduk, D.rem],
   [D.cat2]: [D.cat, D.sky, D.chaduk],
-  [D.fuse]: [D.chaduk, D.sieun, D.sky, D.cat, D.scissors, D.rem],
+  [D.fuse]: [D.chaduk, D.sky, D.cat2, D.sieun, D.scissors, D.cat, D.rem],
 };
 
 /** 지금 고른 효과 다음의 "특수 소환할 카드" 선택에서 먼저 고를 카드 */
@@ -91,10 +97,12 @@ const SUMMON_PICK: Record<string, string[]> = {
   [S.D]: [S.H, S.A, S.D],
   [S.ADH]: [S.BC],
   [S.cat]: [S.sky, S.rout, S.A],
-  [D.fuse]: [D.bug, D.sciMa],
+  [D.fuse]: [D.sciMa, D.bug],
   [D.scissors]: [D.sieun, D.rem, D.cat, D.chaduk],
-  [D.bug]: [D.sieun, D.rem, D.cat],
-  [D.sciMa]: [D.rem, D.sieun, D.cat, D.sky],
+  [D.bug]: [D.rem, D.sieun, D.cat],
+  [D.sciMa]: [D.rem, D.cat, D.sieun, D.sky],
+  [D.ribbon]: [D.sky, D.cat, D.rem],
+  [D.cat2]: [D.chaduk, D.sieun, D.rem, D.cat, D.sky],
   default: [N.rout, N.cat, N.kiya, N.sky, S.A, S.H, S.D, D.rem, D.sieun],
 };
 
@@ -105,7 +113,8 @@ const SEARCH_PICK: Record<string, string[]> = {
   [S.cat]: [S.A, S.D, S.H, S.planning],
   [S.sky]: [S.cat, S.rout, S.BC, S.planning],
   [S.rout]: [S.A, S.D, S.cat],
-  [D.sky]: [D.chaduk, D.sieun, D.rem, D.cat],
+  [D.sky]: [D.sight, D.chaduk, D.sieun, D.rem, D.cat],
+  [D.sight]: [D.rem, D.chaduk, D.sieun, D.cat],
   [D.chaduk]: [D.fuse],
   [D.sieun]: [D.fuse],
 };
@@ -155,7 +164,7 @@ export function botAnswer({ prompt: p, view, cards, mem }: BotInput): Answer {
     const base: Record<string, number> = {
       [N.BA]: 100, [N.A]: 90, [N.B]: 90, [N.chamong]: 60, [N.chaduk]: 55, [N.kiya]: 35, [N.cat]: 30, [N.sky]: 40, [N.rout]: 20,
       [S.BC]: 100, [S.ADH]: 70, [S.bell]: 55, [S.A]: 50, [S.D]: 45, [S.H]: 40,
-      [D.bug]: 95, [D.sciMa]: 90, [D.scissors]: 65, [D.fuse]: 60, [D.chaduk]: 50, [D.sieun]: 45, [D.rem]: 42, [D.cat]: 38, [D.sky]: 36,
+      [D.bug]: 95, [D.sciMa]: 90, [D.sight]: 75, [D.scissors]: 65, [D.fuse]: 60, [D.ribbon]: 55, [D.chaduk]: 50, [D.sieun]: 45, [D.rem]: 42, [D.cat]: 38, [D.sky]: 36,
     };
     let s = base[n] ?? (cardOf(c.code)?.types.includes('monster') ? 30 + atkOf(v) / 200 : 25);
     if (n === N.rout && v?.level === 1) s = 5;
@@ -223,10 +232,18 @@ export function botAnswer({ prompt: p, view, cards, mem }: BotInput): Answer {
       return { kind: 'chain', i: scored[0].o.i };
     }
     case 'effectyn':
+      // 이어지는 선택(특수 소환할 카드 등)이 이 카드 기준으로 고르도록 기억
+      remember(p.card.code, 'effectyn', p.card.desc);
       return { kind: 'effectyn', yes: true };
     case 'yesno':
+      // "그 후 필드의 카드 1장 무효로 할 수 있다": 상대 필드가 비었으면 하지 않는다
+      if (/무효/.test(p.desc) && !theirs.mzone.some(Boolean) && !theirs.szone.some(Boolean)) return { kind: 'yesno', yes: false };
       return { kind: 'yesno', yes: true };
     case 'option': {
+      if (name(mem.lastCode) === D.cat) {
+        const o = p.options.find((x) => x.desc.includes(theirs.mzone.some(Boolean) || theirs.szone.some(Boolean) ? (inHand(D.ribbon) || mine.szone.some((c) => c && name(c.code) === D.ribbon) ? '파괴' : '세트') : '세트'));
+        if (o) return { kind: 'option', i: o.i };
+      }
       const prefs = ['9로', '엑스트라 덱에 앞면', '특수 소환한다', '묘지의 "확격보" 몬스터 특수 소환', '패에 넣는다', '파괴'];
       for (const t of prefs) {
         const o = p.options.find((x) => x.desc.includes(t));
@@ -264,7 +281,8 @@ export function botAnswer({ prompt: p, view, cards, mem }: BotInput): Answer {
     }
     case 'place': {
       // 가운데부터 채운다 (링크 마커를 받기 좋게)
-      const prefer = [2, 1, 3, 0, 4, 5, 6];
+      // 마인화로 융합할 때는 엑스트라 몬스터 존에 두어 메인 몬스터 존을 비워 둔다
+      const prefer = name(mem.lastCode) === D.fuse ? [5, 6, 2, 1, 3, 0, 4] : [2, 1, 3, 0, 4, 5, 6];
       const zones = [...p.zones].sort((a, b) => prefer.indexOf(a.s) - prefer.indexOf(b.s));
       return { kind: 'place', zones: zones.slice(0, p.count) };
     }
@@ -310,14 +328,26 @@ export function botAnswer({ prompt: p, view, cards, mem }: BotInput): Answer {
       find('activate', S.rout, '②'),
     ].find((x) => !!x);
     if (bs) return bs;
-    // 2) DH: 스카이블루 · DH → 플라워캣 → 레밍턴 → D 가위 → 마인화
+    // 2) DH (만든 사람이 알려 준 스카이블루 · DH 한 장 전개)
+    //    블루 일반 소환 → 시선 서치 → 시선 발동(레밍턴 서치) → 레밍턴으로 블루 파괴하고 특소(블루 ②로 플캣 서치)
+    //    → 플캣 특소하며 리본 세트 → 리본으로 블루 소생 → 두 장으로 D 고양이 → 고양이 ① → 고양이 + 한 장으로 D 가위(시은 특소)
+    //    → 시은으로 시선 제외(시은 ② 마인화, 시선 ④ 차덕, 차덕 ② 마인화) → 마인화로 가위의 마인(레밍턴·플캣 소생)
+    //    → 마인화로 묘지의 블루·고양이 + 패의 차덕으로 버그의 마인(고양이 ②, 버그의 마인 ②로 더 특소)
+    const dhMon = mine.mzone.filter((c) => c && (cardOf(c.code)?.archetypes as string[] | undefined)?.includes('DH')).length;
+    const sightOnField = mine.szone.some((c) => c && name(c.code) === D.sight);
+    // 가위의 마인·버그의 마인이 나온 뒤에는 링크 소환으로 소재를 갈아 넣지 않는다
+    const dhBoss = onField(D.sciMa) || onField(D.bug);
     const dh = [
       find('summon', D.sky),
-      find('activate', D.cat, '①'),
+      inHand(D.sight) && !sightOnField && find('activate', D.sight, '①'),
       find('activate', D.rem, '①'),
-      mine.mzone.filter((c) => c && (cardOf(c.code)?.archetypes as string[] | undefined)?.includes('DH')).length >= 2 && find('spsummon', D.scissors),
+      find('activate', D.cat, '①'),
+      find('activate', D.ribbon),
+      !dhBoss && dhMon >= 2 && !onField(D.cat2) && !onField(D.scissors) && find('spsummon', D.cat2),
+      onField(D.cat2) && find('activate', D.cat2, '①'),
+      !dhBoss && onField(D.cat2) && dhMon >= 2 && find('spsummon', D.scissors),
+      (oppHasCards || sightOnField) && find('activate', D.sieun, '①'),
       find('activate', D.fuse),
-      oppHasCards && find('activate', D.sieun, '①'),
       find('activate', D.bug, '②'),
       oppHasCards && find('activate', D.sciMa, '②'),
     ].find((x) => !!x);
@@ -366,7 +396,7 @@ export function botAnswer({ prompt: p, view, cards, mem }: BotInput): Answer {
           const keyOnField = mine.mzone.some((m) => m && (cardOf(m.code)?.types ?? []).some((t) => ['fusion', 'synchro', 'xyz', 'link'].includes(t)) && (m.atk ?? 0) >= 2500);
           s = planned || (fromExtra && keyOnField) ? -1 : 40 + (c?.atk ?? 0) / 100;
         }
-        else if (a.act === 'summon') s = (c?.level ?? 0) <= 4 ? 25 + (c?.atk ?? 0) / 200 : 10;
+        else if (a.act === 'summon') s = (c?.level ?? 0) <= 4 ? 25 + (c?.atk ?? 0) / 200 : -1; // 릴리스가 필요한 일반 소환은 하지 않는다
         else if (a.act === 'sset') s = types.includes('trap') || types.includes('quick-play') ? 8 : -1;
         else if (a.act === 'mset') s = -1;
         else if (a.act === 'repos') {
@@ -427,8 +457,29 @@ export function botAnswer({ prompt: p, view, cards, mem }: BotInput): Answer {
       };
       return idx.sort((a, b) => score(a) - score(b));
     }
+    // 레밍턴 ①: 필드의 스카이블루 · DH를 파괴한다 (블루 ②로 플라워캣 서치)
+    if (/파괴할/.test(hint) && name(mem.lastCode) === D.rem) {
+      const score = (k: number) => (name(list[k].code) === D.sky ? (list[k].ref.l & LOC.MZONE ? 0 : 1) : 10 + value(list[k]));
+      return idx.sort((a, b) => score(a) - score(b));
+    }
+    // 시은 ①: 상대 필드가 비었으면 내 DH 시선을 제외한다 (시선 ④로 서치)
+    if (/제외/.test(hint) && name(mem.lastCode) === D.sieun && !list.some((c) => c.ref.c === opp)) {
+      const score = (k: number) => (name(list[k].code) === D.sight ? 0 : 10 + value(list[k]));
+      return idx.sort((a, b) => score(a) - score(b));
+    }
+    if (/세트할/.test(hint)) {
+      const want = [D.ribbon, D.revenge, D.bugTrap];
+      const score = (k: number) => {
+        const i = want.indexOf(name(list[k].code));
+        return i >= 0 ? i : 50;
+      };
+      return idx.sort((a, b) => score(a) - score(b));
+    }
     if (/패에 넣을/.test(hint)) {
-      const want = [...(SEARCH_PICK[name(mem.lastCode)] ?? []), ...searchWants()];
+      let first = SEARCH_PICK[name(mem.lastCode)] ?? [];
+      // 시선 ④(제외되었을 때): 레밍턴은 이미 썼으니 차덕 → 마인화 서치로 잇는다
+      if (name(mem.lastCode) === D.sight && (mine.grave.some((c) => name(c.code) === D.rem) || onField(D.rem) || inHand(D.rem))) first = [D.chaduk, D.sieun, D.rem];
+      const want = [...first, ...DH_WANTS, ...searchWants()];
       const score = (k: number) => {
         const i = want.indexOf(name(list[k].code));
         return i >= 0 ? i : 50;
@@ -436,7 +487,10 @@ export function botAnswer({ prompt: p, view, cards, mem }: BotInput): Answer {
       return idx.sort((a, b) => score(a) - score(b));
     }
     if (/특수 소환할|필드에 놓을/.test(hint)) {
-      const want = SUMMON_PICK[name(mem.lastCode)] ?? SUMMON_PICK.default;
+      let want = SUMMON_PICK[name(mem.lastCode)] ?? SUMMON_PICK.default;
+      if (name(mem.lastCode) === D.fuse && onField(D.sciMa)) want = [D.bug, D.sciMa];
+      // 제외된 몬스터를 되살릴 때(고양이 ② 등): 차덕(상대가 DH를 대상으로 못 함)부터
+      if (list.every((c) => c.ref.l & LOC.REMOVED) && list.some((c) => (cardOf(c.code)?.archetypes as string[] | undefined)?.includes('DH'))) want = [D.chaduk, D.sieun, D.rem, D.cat, D.sky, ...want];
       const score = (k: number) => {
         const i = want.indexOf(name(list[k].code));
         return i >= 0 ? i : 50 - (cardOf(list[k].code)?.atk ?? 0) / 1000;
@@ -476,7 +530,8 @@ export function botAnswer({ prompt: p, view, cards, mem }: BotInput): Answer {
   function chooseCards(list: PromptCard[], min: number, max: number, hint: string): number[] {
     const order = rankCards(list, hint);
     // 스카이블루 ②의 파괴: 한 장만 (레벨 1 라우트 같은 덜 중요한 카드)
-    const n = /파괴할/.test(hint) && list.every((c) => c.ref.c === me) ? Math.max(1, min) : /공격 대상/.test(hint) ? 1 : Math.max(min, 1);
+    const revive = /특수 소환할/.test(hint) && list.every((c) => c.ref.c === me && c.ref.l & (LOC.GRAVE | LOC.REMOVED));
+    const n = revive ? max : /파괴할/.test(hint) && list.every((c) => c.ref.c === me) ? Math.max(1, min) : /공격 대상/.test(hint) ? 1 : Math.max(min, 1);
     return order.slice(0, Math.min(Math.max(n, min), max));
   }
 
