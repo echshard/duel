@@ -76,7 +76,8 @@ const HANDTRAPS = ['스카이블루', '플라워캣', '라우트', '벨'];
 
 /** 소환할 때 소재로 먼저 고를 카드 */
 const MATERIALS: Record<string, string[]> = {
-  [N.chaduk]: [N.sky, N.cat],
+  // 차덕 ① (묘지의 튜너) / 차덕 펜듈럼 (엑스트라 덱의 자신, 그다음 묘지의 몬스터)
+  [N.chaduk]: [N.chaduk, N.sky, N.cat, N.rout, N.kiya],
   [N.A]: [N.sky, N.chaduk],
   [N.B]: [N.cat, N.rout, N.kiya, N.sky],
   [N.chamong]: [N.kiya, N.rout, N.sky, N.cat],
@@ -290,6 +291,11 @@ export function botAnswer({ prompt: p, view, cards, mem }: BotInput): Answer {
         const o = p.options.find((x) => x.desc.includes(theirs.mzone.some(Boolean) || theirs.szone.some(Boolean) ? (inHand(D.ribbon) || mine.szone.some((c) => c && name(c.code) === D.ribbon) ? '파괴' : '세트') : '세트'));
         if (o) return { kind: 'option', i: o.i };
       }
+      // 차덕 ③: 확격보 마법 서치 (덱에 있으면)
+      if (name(mem.lastCode) === N.chaduk) {
+        const o = p.options.find((x) => x.desc.includes('마법'));
+        if (o) return { kind: 'option', i: o.i };
+      }
       // 연구소 ②: 확보는 패로 (바로 발동), 함정은 세트
       if (name(mem.lastCode) === N.lab) {
         const o = p.options.find((x) => x.desc.includes(inHand(N.secure) ? '세트' : '패에 넣'));
@@ -441,6 +447,8 @@ export function botAnswer({ prompt: p, view, cards, mem }: BotInput): Answer {
     const fieldSpell = !!mine.szone[5];
     const secureUsed = [...mem.used.keys()].some((k) => name(Number(k.split(':')[0])) === N.secure && k.includes(':activate:'));
     const setFodder = acts.find((a) => a.act === 'sset' && [N.isolate, N.protect, '확보하고, 격리하고, 보호하라!'].includes(name(a.card.code)));
+    const chadukLv = () => mine.mzone.find((c) => c && name(c.code) === N.chaduk)?.level ?? 0;
+    const pzoneFree = () => !mine.szone[0] || !mine.szone[4];
     const plan = [
       // 연구소는 먼저 깔아 둔다 (확보의 코스트, 상대 효과마다 LP 회복)
       !fieldSpell && fromHand(find('activate', N.lab)),
@@ -452,6 +460,9 @@ export function botAnswer({ prompt: p, view, cards, mem }: BotInput): Answer {
       wantSkyHand() && inHand(N.secure) && !fodder().length && !find('summon', N.rout) && (setFodder || find('summon', N.cat)),
       find('spsummon', N.cat),
       onField(N.cat) && onField(N.sky) && !onField(N.chaduk) && !onField(N.A) && find('spsummon', N.chaduk),
+      // 차덕 ③ 루프: 차덕 자신을 부수고 확격보 마법 서치 → ②로 펜듈럼 존에 → 펜듈럼 효과로 다시 특수 소환 (+ 묘지의 몬스터)
+      onField(N.chaduk) && onField(N.sky) && chadukLv() !== 9 && pzoneFree() && find('activate', N.chaduk, '③'),
+      find('activate', N.chaduk, '펜듈럼'),
       // 스카이블루 ②로 부술 몬스터가 레벨 9(B 소재)뿐이면: 끼야나 확보로 한 장 더 세워 둔다
       onField(N.chaduk) && onField(N.sky) && !skyFodderMon() && find('activate', N.sky, '②') &&
         (find('spsummon', N.kiya) || find('summon', N.cat) ||
@@ -573,6 +584,18 @@ export function botAnswer({ prompt: p, view, cards, mem }: BotInput): Answer {
     if (/릴리스/.test(hint) && name(mem.lastCode) === S.ADH) {
       const want = [S.ADH, S.bell];
       const score = (k: number) => { const i = want.indexOf(name(list[k].code)); return i >= 0 ? i : (list[k].ref.l & LOC.HAND ? 100 : 10) + value(list[k]); };
+      return idx.sort((a, b) => score(a) - score(b));
+    }
+    // 차덕 ③ 코스트: 펜듈럼 존이 비어 있으면 차덕 자신 (②로 펜듈럼 존에 놓고 다시 꺼낸다)
+    if (/파괴할/.test(hint) && name(mem.lastCode) === N.chaduk && list.every((c) => c.ref.c === me)) {
+      const self = !mine.szone[0] || !mine.szone[4];
+      const score = (k: number) => (self && name(list[k].code) === N.chaduk ? -1 : value(list[k]));
+      return idx.sort((a, b) => score(a) - score(b));
+    }
+    // 차덕 ③ 서치: 확보 (끼야를 하나 더), 없으면 연구소
+    if (name(mem.lastCode) === N.chaduk && list.every((c) => c.ref.l & LOC.DECK)) {
+      const want = inHand(N.secure) ? [N.lab, N.isolate, N.secure] : [N.secure, N.lab, N.isolate];
+      const score = (k: number) => { const i = want.indexOf(name(list[k].code)); return i >= 0 ? i : 50; };
       return idx.sort((a, b) => score(a) - score(b));
     }
     // 확보 코스트: 부숴도 되는 카드부터
