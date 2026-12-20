@@ -302,3 +302,34 @@ describe('12월 19일 수정', () => {
     noErrors(d);
   });
 });
+
+describe('12월 20일 수정', () => {
+  it('스카이블루 A ⑤: 링크 소재가 되면 엑스트라 덱 대신 펜듈럼 존에 놓인다', async () => {
+    const d = await duel({
+      mzone: ['확격보 · 차몽', '확격보 · 스카이블루 A', '확격보 · 스카이블루 B', '확격보 끼야'],
+      extra: ['확격보 · 스카이블루 BA'],
+    });
+    d.idle('spsummon', '확격보 · 스카이블루 BA');
+    d.select(['확격보 · 차몽', '확격보 · 스카이블루 A', '확격보 · 스카이블루 B', '확격보 끼야']);
+    d.auto(10);
+    d.passChains();
+    expect(d.names(0, 'mzone')).toContain('확격보 · 스카이블루 BA');
+    expect(d.names(0, 'szone')).toContain('확격보 · 스카이블루 A');
+    expect(d.names(0, 'extra')).not.toContain('확격보 · 스카이블루 A');
+  });
+
+  it('스카이블루 A ⑤: 펜듈럼 존이 가득 차 있으면 규칙대로 엑스트라 덱 앞면', async () => {
+    const d = await duel({
+      mzone: ['확격보 · 차몽', '확격보 · 스카이블루 A', '확격보 · 스카이블루 B', '확격보 끼야'],
+      pzone: ['플라워캣 · 확격보', '플라워캣 · 확격보'],
+      extra: ['확격보 · 스카이블루 BA'],
+    });
+    d.idle('spsummon', '확격보 · 스카이블루 BA');
+    d.select(['확격보 · 차몽', '확격보 · 스카이블루 A', '확격보 · 스카이블루 B', '확격보 끼야']);
+    d.auto(10);
+    d.passChains();
+    expect(d.names(0, 'mzone')).toContain('확격보 · 스카이블루 BA');
+    expect(d.names(0, 'extra')).toContain('확격보 · 스카이블루 A');
+  });
+});
+

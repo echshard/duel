@@ -55,12 +55,12 @@ export const manifest = [
   { id: 100311, theme: 'HGB', name: 305, archetypes: ['HGB'], types: ['monster', 'effect', 'link'], link: 2, atk: 1400, markers: [8, 9], materials: 307, monster: [309, 312] },
   { id: 100312, theme: 'HGB', name: 314, archetypes: ['HGB'], types: ['monster', 'effect', 'link'], link: 5, atk: 0, markers: [4, 6, 7, 8, 9], materials: 316, monster: [318, 322] },
   { id: 100313, theme: 'HGB', name: 324, archetypes: ['HGB'], types: ['monster', 'effect', 'synchro', 'pendulum'], level: 6, atk: 300, def: 2200, scale: 10, materials: 326, pendulum: [329, 330], monster: [332, 337] },
-  { id: 100314, theme: 'HGB', name: 339, archetypes: ['HGB'], types: ['monster', 'effect', 'synchro', 'pendulum'], level: 12, atk: 1500, def: 3200, scale: 13, materials: 341, pendulum: [344, 346], monster: [348, 352] },
-  { id: 100315, theme: 'HGB', name: 354, archetypes: ['HGB'], types: ['monster', 'effect', 'xyz'], rank: 9, atk: 3200, def: 1500, materials: 356, monster: [358, 365] },
+  { id: 100314, theme: 'HGB', name: 339, archetypes: ['HGB'], types: ['monster', 'effect', 'synchro', 'pendulum'], level: 12, atk: 1500, def: 3200, scale: 13, materials: 341, pendulum: [344, 346], monster: [348, 353] },
+  { id: 100315, theme: 'HGB', name: 355, archetypes: ['HGB'], types: ['monster', 'effect', 'xyz'], rank: 9, atk: 3200, def: 1500, materials: 357, monster: [359, 366] },
 
   // ───── 공용 (패 트랩) ─────
-  { id: 100401, theme: 'GEN', name: 369, archetypes: [], types: ['monster', 'effect', 'tuner'], level: 3, atk: 0, def: 1800, monster: [372, 376] },
-  { id: 100402, theme: 'GEN', name: 378, archetypes: [], types: ['monster', 'effect'], level: 1, atk: 0, def: 0, monster: [381, 382] },
-  { id: 100403, theme: 'GEN', name: 384, archetypes: [], types: ['monster', 'effect', 'tuner'], level: 1, atk: 0, def: 0, monster: [387, 387] },
-  { id: 100404, theme: 'GEN', name: 389, archetypes: [], types: ['monster', 'effect', 'tuner'], level: 3, atk: 0, def: 1800, monster: [392, 396] },
+  { id: 100401, theme: 'GEN', name: 370, archetypes: [], types: ['monster', 'effect', 'tuner'], level: 3, atk: 0, def: 1800, monster: [373, 377] },
+  { id: 100402, theme: 'GEN', name: 379, archetypes: [], types: ['monster', 'effect'], level: 1, atk: 0, def: 0, monster: [382, 383] },
+  { id: 100403, theme: 'GEN', name: 385, archetypes: [], types: ['monster', 'effect', 'tuner'], level: 1, atk: 0, def: 0, monster: [388, 388] },
+  { id: 100404, theme: 'GEN', name: 390, archetypes: [], types: ['monster', 'effect', 'tuner'], level: 3, atk: 0, def: 1800, monster: [393, 397] },
 ];

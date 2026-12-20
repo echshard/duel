@@ -75,6 +75,24 @@ function s.initial_effect(c)
 		c:RegisterEffect(e4)
 	end
 	--④ 다른 "확격보" 몬스터의 "자신 메인 페이즈에 발동할 수 있다" 효과를 상대 메인 페이즈에도: 각 카드 스크립트의 Orika.AddAwakenedQuick
+	--⑤ 링크 소재로서 필드에서 보내졌을 경우: 엑스트라 덱(앞면) 대신 자신의 펜듈럼 존에 놓는다
+	local e5=Effect.CreateEffect(c)
+	e5:SetDescription(aux.Stringid(id,2))
+	e5:SetType(EFFECT_TYPE_SINGLE+EFFECT_TYPE_TRIGGER_F)
+	e5:SetProperty(EFFECT_FLAG_DELAY)
+	e5:SetCode(EVENT_BE_MATERIAL)
+	e5:SetCondition(function(e,tp,eg,ep,ev,re,r,rp)
+		local h=e:GetHandler()
+		return r&REASON_LINK~=0 and h:IsPreviousLocation(LOCATION_MZONE) and h:IsLocation(LOCATION_EXTRA) and h:IsFaceup()
+			and (Duel.CheckLocation(tp,LOCATION_PZONE,0) or Duel.CheckLocation(tp,LOCATION_PZONE,1))
+	end)
+	e5:SetOperation(function(e,tp)
+		local h=e:GetHandler()
+		if h:IsLocation(LOCATION_EXTRA) and h:IsFaceup() and (Duel.CheckLocation(tp,LOCATION_PZONE,0) or Duel.CheckLocation(tp,LOCATION_PZONE,1)) then
+			Duel.MoveToField(h,tp,tp,LOCATION_PZONE,POS_FACEUP,true)
+		end
+	end)
+	c:RegisterEffect(e5)
 end
 function s.tfilter(c,sc,st,tp) return c:IsLevel(3) end
 function s.ntfilter(c,sc,st,tp) return c:IsType(TYPE_SYNCHRO,sc,st,tp) end
