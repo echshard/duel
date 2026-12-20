@@ -158,6 +158,38 @@ export function botAnswer({ prompt: p, view, cards, mem }: BotInput): Answer {
   /** 덱이 얼마 안 남으면 덱을 쓰는 효과를 아낀다 */
   const lowDeck = mine.deck <= 6;
 
+  /* ───── 확격보: 확보의 코스트로 부숴도 되는 내 카드 ───── */
+  const isHgb = (code: number) => ((cardOf(code)?.archetypes as string[] | undefined) ?? []).includes('HGB');
+  const hgbSkyAnywhere = (n: string = N.sky) => mine.grave.some((c) => name(c.code) === n) || mine.banished.some((c) => name(c.code) === n);
+  /** 스카이블루 · 확격보를 아직 손에 넣지 못했고, 덱에서 가져오면 펜듈럼 루트를 시작할 수 있다 */
+  const wantSkyHand = () => !inHand(N.sky) && !onField(N.sky) && !mine.szone.some((c) => c && name(c.code) === N.sky) && !hgbSkyAnywhere() && !onField(N.A) && !onField(N.chaduk);
+  /** 확보로 부숴도 되는 카드 순위 (작을수록 먼저, 없으면 -1) */
+  const fodderRank = (code: number, l: number, s: number, lv?: number): number => {
+    const n = name(code);
+    if (!isHgb(code)) return -1;
+    if (l & LOC.FZONE || (l & LOC.SZONE && s === 5)) return n === N.lab ? 0 : -1;
+    if (l & (LOC.SZONE | LOC.PZONE)) {
+      const pz = !!(l & LOC.PZONE) || s === 0 || s === 4;
+      if (pz) return onField(N.chamong) ? 3 : -1;
+      if (n === N.escape || n === N.secure) return -1;
+      return n === N.isolate ? 1 : n === N.protect ? 2 : 2.5;
+    }
+    if (l & LOC.MZONE) {
+      if (n === N.rout && (lv ?? 1) < 9) return 4;
+      if (n === N.cat && !inHand(N.sky) && !onField(N.sky) && !mine.szone.some((c) => c && name(c.code) === N.sky)) return 5;
+      if (n === N.kiya && onField(N.chamong)) return 6;
+    }
+    return -1;
+  };
+  const fodder = () => {
+    const out: number[] = [];
+    mine.mzone.forEach((c, i) => { if (c) { const r = fodderRank(c.code, LOC.MZONE, i, c.level); if (r >= 0) out.push(r); } });
+    mine.szone.forEach((c, i) => { if (c && c.code) { const r = fodderRank(c.code, i === 5 ? LOC.FZONE : LOC.SZONE, i); if (r >= 0) out.push(r); } });
+    return out;
+  };
+  /** 스카이블루 ②로 부술 몬스터 (레벨 9가 된 몬스터와 차덕은 B·A 소재라 남긴다) */
+  const skyFodderMon = () => mine.mzone.some((c) => c && name(c.code) !== N.chaduk && name(c.code) !== N.sky && (c.level ?? 0) < 9 && isHgb(c.code));
+
   /** 내 카드의 가치 (낮을수록 버리기 쉽다) */
   const value = (c: PromptCard): number => {
     const n = name(c.code);
@@ -216,6 +248,8 @@ export function botAnswer({ prompt: p, view, cards, mem }: BotInput): Answer {
           else if (/무효/.test(d)) s = oppActing && level !== 'easy' ? 90 : -1;
           else if (n === N.isolate) s = oppActing || (!myTurn && theirs.mzone.some(Boolean)) ? 60 : -1;
           else if (n === N.protect) s = !myTurn && view.phase >= 0x08 && view.phase <= 0x80 ? 70 : -1;
+          // 확보하고, 격리하고, 보호하라!: 상대 필드에 부술 카드가 있을 때만 (비었으면 내 카드를 부수게 된다)
+          else if (n === '확보하고, 격리하고, 보호하라!') s = theirs.mzone.some(Boolean) || theirs.szone.some(Boolean) ? 55 : -1;
           else if (n === N.escape && d.includes('②')) s = 50;
           else if (n === N.escape) s = -1; // 탈출 ①은 메인 페이즈에 직접
           else if (n === N.rout && d.includes('③')) s = oppActing ? 80 : -1;
@@ -245,6 +279,16 @@ export function botAnswer({ prompt: p, view, cards, mem }: BotInput): Answer {
     case 'option': {
       if (name(mem.lastCode) === D.cat) {
         const o = p.options.find((x) => x.desc.includes(theirs.mzone.some(Boolean) || theirs.szone.some(Boolean) ? (inHand(D.ribbon) || mine.szone.some((c) => c && name(c.code) === D.ribbon) ? '파괴' : '세트') : '세트'));
+        if (o) return { kind: 'option', i: o.i };
+      }
+      // 연구소 ②: 확보는 패로 (바로 발동), 함정은 세트
+      if (name(mem.lastCode) === N.lab) {
+        const o = p.options.find((x) => x.desc.includes(inHand(N.secure) ? '세트' : '패에 넣'));
+        if (o) return { kind: 'option', i: o.i };
+      }
+      // 확보로 스카이블루 · 확격보를 가져올 때는 패로 (펜듈럼 존에 놓아 시작)
+      if (name(mem.lastCode) === N.secure && wantSkyHand()) {
+        const o = p.options.find((x) => x.desc.includes('패에 넣'));
         if (o) return { kind: 'option', i: o.i };
       }
       // 차몽 ②로 깐 플라워캣의 펜듈럼 효과: 다음 턴을 위해 스카이블루 · 확격보를 패로
@@ -361,12 +405,27 @@ export function botAnswer({ prompt: p, view, cards, mem }: BotInput): Answer {
     ].find((x) => !!x);
     if (dh) return dh;
     // 3) 확격보 두 장 BA 루트 (할 수 있는 것부터 순서대로)
+    const fromHand = (a: ReturnType<typeof find>) => (a && a.card.ref.l & LOC.HAND ? a : undefined);
+    const fieldSpell = !!mine.szone[5];
+    const secureUsed = [...mem.used.keys()].some((k) => name(Number(k.split(':')[0])) === N.secure && k.includes(':activate:'));
+    const setFodder = acts.find((a) => a.act === 'sset' && [N.isolate, N.protect, '확보하고, 격리하고, 보호하라!'].includes(name(a.card.code)));
     const plan = [
+      // 연구소는 먼저 깔아 둔다 (확보의 코스트, 상대 효과마다 LP 회복)
+      !fieldSpell && fromHand(find('activate', N.lab)),
       find('summon', N.rout),
       !onField(N.sky) && !onField(N.A) && !onField(N.BA) && find('activate', N.sky, '펜듈럼 존'),
       find('activate', N.sky, '펜듈럼:'),
+      // 초동이 없으면: 확보로 필드의 확격보 카드를 부수고 스카이블루 · 확격보를 패에 (그다음 펜듈럼 루트)
+      wantSkyHand() && fodder().length > 0 && find('activate', N.secure),
+      wantSkyHand() && inHand(N.secure) && !fodder().length && !find('summon', N.rout) && (setFodder || find('summon', N.cat)),
       find('spsummon', N.cat),
-      onField(N.cat) && onField(N.sky) && find('spsummon', N.chaduk),
+      onField(N.cat) && onField(N.sky) && !onField(N.chaduk) && !onField(N.A) && find('spsummon', N.chaduk),
+      // 스카이블루 ②로 부술 몬스터가 레벨 9(B 소재)뿐이면: 끼야나 확보로 한 장 더 세워 둔다
+      onField(N.chaduk) && onField(N.sky) && !skyFodderMon() && find('activate', N.sky, '②') &&
+        (find('spsummon', N.kiya) || find('summon', N.cat) ||
+          (fodder().length > 0 && find('activate', N.secure)) ||
+          (inHand(N.secure) && !fodder().length && setFodder) ||
+          (!inHand(N.secure) && !secureUsed && fodder().length > 0 && find('activate', N.lab, '②'))),
       onField(N.chaduk) && find('activate', N.sky, '②'),
       onField(N.chaduk) && find('spsummon', N.A),
       onField(N.A) && level9 >= 1 && hgbInGrave >= 1 && find('activate', N.escape, '①'),
@@ -376,7 +435,7 @@ export function botAnswer({ prompt: p, view, cards, mem }: BotInput): Answer {
       onField(N.chamong) && mine.lp > 3000 && find('activate', N.chamong, '②'),
       // 차몽 ②로 깐 플라워캣: BA 전에 펜듈럼 효과로 스스로 파괴 (스카이블루 서치, 묘지로 가서 BA ②로 부활, A ⑤ 자리도 빈다)
       onField(N.chamong) && find('activate', N.cat, '펜듈럼:'),
-      find('activate', N.secure),
+      fodder().length > 0 && find('activate', N.secure),
       find('spsummon', N.BA),
       find('activate', N.A, '②'),
       find('activate', N.chaduk, '③'),
@@ -392,6 +451,8 @@ export function botAnswer({ prompt: p, view, cards, mem }: BotInput): Answer {
         let s = 0;
         if (a.act === 'activate') {
           if (n === N.isolate || n === N.protect) s = -1; // 상대 차례용
+          else if (n === N.secure) s = fodder().length ? 10 : -1; // 확보: 부숴도 되는 카드가 있을 때만
+          else if (n === '확보하고, 격리하고, 보호하라!') s = theirs.mzone.some(Boolean) || theirs.szone.some(Boolean) ? 30 : -1;
           // A의 펜듈럼 효과(내 몬스터 1장 보호)는 상대 턴에 BA를 지킬 때 쓴다
           else if (n === N.A && /보호/.test(a.card.desc ?? '') && view.turnPlayer === view.you) s = -1;
           else if (n === N.escape) s = -1;
@@ -467,6 +528,38 @@ export function botAnswer({ prompt: p, view, cards, mem }: BotInput): Answer {
       const score = (k: number) => {
         const i = pref.indexOf(name(list[k].code));
         return where(k) + (i >= 0 ? i : 50 + value(list[k]));
+      };
+      return idx.sort((a, b) => score(a) - score(b));
+    }
+    // 확보 코스트: 부숴도 되는 카드부터
+    if (/파괴할/.test(hint) && name(mem.lastCode) === N.secure) {
+      const score = (k: number) => {
+        const c = list[k];
+        if (c.ref.c !== me) return 200;
+        const r = fodderRank(c.code, c.ref.l, c.ref.s, fieldView(c.ref)?.level);
+        return r >= 0 ? r : 100 + value(c);
+      };
+      return idx.sort((a, b) => score(a) - score(b));
+    }
+    // 확보: 스카이블루 · 확격보가 없으면 그걸 패로, 아니면 소재가 될 몬스터를 특수 소환
+    if (name(mem.lastCode) === N.secure && list.every((c) => c.ref.l & LOC.DECK)) {
+      const want = wantSkyHand() ? [N.sky, N.rout, N.cat, N.kiya] : [N.kiya, N.rout, N.cat, N.sky];
+      const score = (k: number) => { const i = want.indexOf(name(list[k].code)); return i >= 0 ? i : 50; };
+      return idx.sort((a, b) => score(a) - score(b));
+    }
+    // 연구소 ②: 확보가 없으면 확보 (스카이블루 ② 전에 한 장 더 세우려고), 아니면 탈출·격리
+    if (name(mem.lastCode) === N.lab && list.every((c) => c.ref.l & LOC.DECK)) {
+      const want = inHand(N.secure) ? [N.escape, N.isolate, N.protect, N.secure] : [N.secure, N.escape, N.isolate, N.protect];
+      const score = (k: number) => { const i = want.indexOf(name(list[k].code)); return i >= 0 ? i : 50; };
+      return idx.sort((a, b) => score(a) - score(b));
+    }
+    // 스카이블루 ②: 레벨 9가 된 몬스터(B 소재)와 차덕(A 소재)은 남기고 부순다
+    if (/파괴할/.test(hint) && name(mem.lastCode) === N.sky && list.every((c) => c.ref.c === me)) {
+      const score = (k: number) => {
+        const c = list[k];
+        const n = name(c.code);
+        const lv = fieldView(c.ref)?.level ?? 0;
+        return (n === N.chaduk ? 300 : 0) + (lv >= 9 ? 100 : 0) + value(c);
       };
       return idx.sort((a, b) => score(a) - score(b));
     }
