@@ -156,18 +156,30 @@ function resolve(cmd: string, p: Prompt, used: { pick: string[] | null }): Answe
 }
 
 /** 레슨 하나를 끝까지 돌려 응답 목록을 만든다 */
-export async function compileLesson(l: Lesson, log = false): Promise<CompiledLesson> {
+export async function compileLesson(l: Lesson, log = false, cont = false): Promise<CompiledLesson> {
   const { s, setup } = await openLesson(l);
   const entries: CompiledLesson['entries'] = [];
   const mems = [newBotMemory('hard'), newBotMemory('hard')];
   let step = 0;
   let oppStep = 0;
+  let justPicked = false;
   const pick = { pick: null as string[] | null };
   const oppPick = { pick: null as string[] | null };
   for (let guard = 0; guard < 2000; guard++) {
     const p = s.currentPrompt;
     // 마지막 단계가 끝나면, 남은 처리(체인 처리 중의 선택 등)를 자동으로 마치고 다음 메인 페이즈 선택지에서 멈춘다
-    if (step >= l.steps.length && !pick.pick && (!p || p.kind === 'idle' || p.kind === 'battle')) break;
+    if (step >= l.steps.length && !pick.pick && (!p || p.kind === 'idle' || p.kind === 'battle')) {
+      if (!cont || !p || p.player !== 0) break;
+      // 개발용: 남은 전개를 봇에게 맡겨 본다
+      const a = botAnswer({ prompt: p, view: s.buildView(0), cards: BY_ID, mem: mems[0] });
+      if ('phase' in a) break;
+      const x = p.kind === 'idle' && 'i' in a ? p.actions.find((y) => y.i === a.i) : null;
+      console.log(`BOT ${x?.act} ${x ? nm(x.card.code) : ''}|${x?.card.desc ?? ''}`);
+      s.respond(0, a, p.id);
+      cont = true;
+      step = l.steps.length;
+      continue;
+    }
     if (!p) throw new Error(`[${l.id}] 선택지가 없습니다 (${step}단계). ${s.errors.join(' | ')}`);
     let a: Answer | null = null;
     let k: number | undefined;
@@ -176,6 +188,9 @@ export async function compileLesson(l: Lesson, log = false): Promise<CompiledLes
         a = resolve('pick', p, pick);
         k = step - 1;
         if (!a) throw new Error(`[${l.id}] 고르던 중 다른 선택지: ${describe(p)}`);
+      } else if (p.kind === 'unselect' && p.canFinish && justPicked) {
+        // 레슨이 고른 만큼 골랐으면 더 고르지 않고 끝낸다
+        a = { kind: 'unselect', i: null };
       } else if (step < l.steps.length && p.kind === 'unselect' && p.canFinish && l.steps[step].do.startsWith('pick ') && !p.select.some((c) => nm(c.code) === l.steps[step].do.slice(5).split(',')[0].trim())) {
         // 더 고를 수 있지만 다음 단계의 카드가 없으면 여기서 끝낸다 (자동)
         a = { kind: 'unselect', i: null };
@@ -207,15 +222,23 @@ export async function compileLesson(l: Lesson, log = false): Promise<CompiledLes
       }
     }
     if (log) console.log(`${p.player === 0 ? '' : '   [상대] '}${k !== undefined ? `#${k} ` : '     '}${describe(p).slice(0, 150)}  → ${JSON.stringify(a)}`);
+    // 레슨이 고른 행동도 봇 기억에 남긴다 (봇이 대신 고르는 다음 선택이 그 행동에 맞게: 마인화 → 엑스트라 몬스터 존 등)
+    if (p.kind === 'idle' && a.kind === 'idle' && 'i' in a) (mems[p.player] as { lastCode: number }).lastCode = p.actions.find((x) => x.i === a.i)!.card.code;
+    if (p.kind === 'chain' && a.kind === 'chain' && a.i !== null) (mems[p.player] as { lastCode: number }).lastCode = p.options.find((x) => x.i === a.i)!.card.code;
     const err = s.respond(p.player as Seat, a, p.id);
     if (err) throw new Error(`[${l.id}] 응답 거부 ${err}: ${JSON.stringify(a)} / ${describe(p)}`);
     if (s.currentPrompt?.retry) throw new Error(`[${l.id}] 엔진이 다시 물음: ${JSON.stringify(a)} / ${describe(s.currentPrompt)}`);
     entries.push(k !== undefined ? { s: p.player as Seat, a, k } : { s: p.player as Seat, a });
+    justPicked = p.player === 0 && p.kind === 'unselect' && k !== undefined && !pick.pick;
     if (s.ended) break;
   }
   if (step < l.steps.length) throw new Error(`[${l.id}] ${step}단계에서 멈춤`);
   const errs = s.errors.filter((e) => !e.includes('c0.lua'));
   if (errs.length) throw new Error(`[${l.id}] 스크립트 오류: ${errs.join(' | ')}`);
+  if (log) {
+    const v = s.buildView(0);
+    console.log('필드:', v.players[0].mzone.map((c) => (c ? nm(c.code) : '·')).join(' | '), '// 마함:', v.players[0].szone.map((c) => (c ? nm(c.code) : '·')).join(' | '));
+  }
   s.destroy();
   return { setup, first: l.first, entries };
 }
@@ -250,6 +273,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const [mode, id] = process.argv.slice(2);
   if (mode === 'trace') await trace(LESSONS.find((l) => l.id === id)!);
   else if (mode === 'log') await compileLesson(LESSONS.find((l) => l.id === id)!, true);
+  else if (mode === 'cont') await compileLesson(LESSONS.find((l) => l.id === id)!, true, true);
   else if (mode === 'check')
     for (const l of LESSONS.filter((x) => x.steps.length && (!id || x.id === id))) {
       try {

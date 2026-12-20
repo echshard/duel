@@ -119,7 +119,8 @@ export async function createTutorialDuel(
       total,
       say: free ? '연습 흐름에서 벗어났어요. 남은 것은 자유롭게 해 보세요.' : guided ? lesson.steps[guided.k!].say : null,
       targets,
-      codes: guided && p ? codesOf(p, guided.a) : [],
+      // 여러 장 고르기는 정확히 그 카드들만 반짝인다 (같은 이름이 여러 장이면 헷갈리니까)
+      codes: guided && p && !(p.kind === 'select' && p.max > 1) && p.kind !== 'sum' ? codesOf(p, guided.a) : [],
       expect: guided ? JSON.stringify(guided.a) : null,
       wrong,
       done,
