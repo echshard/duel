@@ -117,6 +117,7 @@ const SEARCH_PICK: Record<string, string[]> = {
   [D.sight]: [D.rem, D.chaduk, D.sieun, D.cat],
   [D.chaduk]: [D.fuse],
   [D.sieun]: [D.fuse],
+  [N.cat]: [N.sky, N.cat],
 };
 
 export interface BotInput {
@@ -218,6 +219,8 @@ export function botAnswer({ prompt: p, view, cards, mem }: BotInput): Answer {
           else if (n === N.escape && d.includes('②')) s = 50;
           else if (n === N.escape) s = -1; // 탈출 ①은 메인 페이즈에 직접
           else if (n === N.rout && d.includes('③')) s = oppActing ? 80 : -1;
+          // A의 펜듈럼 효과(보호): 상대 턴에 상대가 무언가 발동했을 때만 (BA 등을 지킨다)
+          else if (n === N.A && /보호/.test(d)) s = !myTurn && oppActing ? 75 : -1;
           else if (n === '플라워캣') s = myTurn || level !== 'hard' ? -1 : 85; // 상대가 덱에서 패에 넣은 직후
           else if (n === '라우트' || n === '스카이블루' || n === '벨') s = oppActing && level === 'hard' ? 88 : -1;
           else if (level === 'easy' && !myTurn) s = -1;
@@ -242,6 +245,11 @@ export function botAnswer({ prompt: p, view, cards, mem }: BotInput): Answer {
     case 'option': {
       if (name(mem.lastCode) === D.cat) {
         const o = p.options.find((x) => x.desc.includes(theirs.mzone.some(Boolean) || theirs.szone.some(Boolean) ? (inHand(D.ribbon) || mine.szone.some((c) => c && name(c.code) === D.ribbon) ? '파괴' : '세트') : '세트'));
+        if (o) return { kind: 'option', i: o.i };
+      }
+      // 차몽 ②로 깐 플라워캣의 펜듈럼 효과: 다음 턴을 위해 스카이블루 · 확격보를 패로
+      if (name(mem.lastCode) === N.cat && onField(N.chamong)) {
+        const o = p.options.find((x) => x.desc.includes('패에 넣는다'));
         if (o) return { kind: 'option', i: o.i };
       }
       const prefs = ['9로', '엑스트라 덱에 앞면', '특수 소환한다', '"확격보" 몬스터 특수 소환', '패에 넣는다', '파괴'];
@@ -355,7 +363,7 @@ export function botAnswer({ prompt: p, view, cards, mem }: BotInput): Answer {
     // 3) 확격보 두 장 BA 루트 (할 수 있는 것부터 순서대로)
     const plan = [
       find('summon', N.rout),
-      !onField(N.sky) && find('activate', N.sky, '펜듈럼 존'),
+      !onField(N.sky) && !onField(N.A) && !onField(N.BA) && find('activate', N.sky, '펜듈럼 존'),
       find('activate', N.sky, '펜듈럼:'),
       find('spsummon', N.cat),
       onField(N.cat) && onField(N.sky) && find('spsummon', N.chaduk),
@@ -366,6 +374,8 @@ export function botAnswer({ prompt: p, view, cards, mem }: BotInput): Answer {
       onField(N.B) && find('activate', N.B, '②'),
       onField(N.A) && onField(N.B) && find('spsummon', N.chamong),
       onField(N.chamong) && mine.lp > 3000 && find('activate', N.chamong, '②'),
+      // 차몽 ②로 깐 플라워캣: BA 전에 펜듈럼 효과로 스스로 파괴 (스카이블루 서치, 묘지로 가서 BA ②로 부활, A ⑤ 자리도 빈다)
+      onField(N.chamong) && find('activate', N.cat, '펜듈럼:'),
       find('activate', N.secure),
       find('spsummon', N.BA),
       find('activate', N.A, '②'),
@@ -382,9 +392,12 @@ export function botAnswer({ prompt: p, view, cards, mem }: BotInput): Answer {
         let s = 0;
         if (a.act === 'activate') {
           if (n === N.isolate || n === N.protect) s = -1; // 상대 차례용
+          // A의 펜듈럼 효과(내 몬스터 1장 보호)는 상대 턴에 BA를 지킬 때 쓴다
+          else if (n === N.A && /보호/.test(a.card.desc ?? '') && view.turnPlayer === view.you) s = -1;
           else if (n === N.escape) s = -1;
           else if (n === N.kiya) s = theirs.mzone.some(Boolean) || theirs.szone.some(Boolean) ? 20 : -1;
-          else if (/펜듈럼 존에 발동/.test(a.card.desc ?? '')) s = n === S.BC ? -1 : 5; // 의식 몬스터는 패에 남긴다
+          // 의식 몬스터는 패에 남긴다. A가 필드에 있으면 펜듈럼 존 한 칸은 A ⑤ (링크 소재 → 펜듈럼 존) 자리로 비워 둔다
+          else if (/펜듈럼 존에 발동/.test(a.card.desc ?? '')) s = n === S.BC || (onField(N.A) && mine.szone.some((c, i) => (i === 0 || i === 4) && c)) ? -1 : 5;
           // 상대 필드가 비어 있으면 파괴·제외 효과는 내 카드에 쓰게 되므로 아낀다
           else if (/제외|파괴/.test(a.card.desc ?? '') && !theirs.mzone.some(Boolean) && !theirs.szone.some(Boolean)) s = -1;
           else s = 30;
