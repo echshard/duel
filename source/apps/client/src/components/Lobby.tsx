@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { type Card, validateDeck } from '@core-duel/shared';
 import { BANLIST, CARDS_BY_ID } from '../data';
 import type { AppActions, AppState, ChainMode } from '../store';
@@ -17,6 +17,7 @@ interface Props {
   goHelp: () => void;
   goBan: () => void;
   goRecords: () => void;
+  goTutorial: () => void;
   toast: (msg: string) => void;
   onLocal: (s: LocalStart) => void;
   localBusy: boolean;
@@ -36,7 +37,7 @@ function keyCardOf(ids: number[]): Card | null {
   return cards.find((c) => c.imagePath) ?? cards[0] ?? null;
 }
 
-export function Lobby({ state, actions, goEdit, goDecks, goHelp, goBan, goRecords, onLocal, localBusy }: Props) {
+export function Lobby({ state, actions, goEdit, goDecks, goHelp, goBan, goRecords, goTutorial, onLocal, localBusy }: Props) {
   const online = useOnline();
   const presence = usePresence(online.serverUrl);
   const [sheet, setSheet] = useState<Sheet>(null);
@@ -61,6 +62,15 @@ export function Lobby({ state, actions, goEdit, goDecks, goHelp, goBan, goRecord
   useEffect(() => {
     if (waiting || online.pre) setSheet(null);
   }, [waiting, online.pre]);
+
+  // 기초 튜토리얼을 하나도 안 했으면 홈에서 안내한다
+  const showTutorialHint = useMemo(() => {
+    try {
+      return JSON.parse(localStorage.getItem('core-duel.tutorial.done') ?? '[]').length === 0;
+    } catch {
+      return true;
+    }
+  }, []);
 
   return (
     <div className="home">
@@ -137,6 +147,13 @@ export function Lobby({ state, actions, goEdit, goDecks, goHelp, goBan, goRecord
               </span>
             </button>
           </div>
+          {showTutorialHint && (
+            <button type="button" className="tut-hint" onClick={goTutorial}>
+              <b>처음이세요?</b>
+              <span>소환부터 덱 전개까지, 직접 따라 하며 배우는 튜토리얼</span>
+              <i aria-hidden="true">→</i>
+            </button>
+          )}
         </section>
 
         <aside className="deck-card" aria-label="대전에 쓸 덱">
@@ -176,6 +193,9 @@ export function Lobby({ state, actions, goEdit, goDecks, goHelp, goBan, goRecord
       <nav className="home-nav" aria-label="메뉴">
         <button type="button" className="hn on" aria-current="page">
           홈
+        </button>
+        <button type="button" className="hn" onClick={goTutorial}>
+          튜토리얼
         </button>
         <button type="button" className="hn" onClick={goDecks}>
           덱

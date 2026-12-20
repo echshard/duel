@@ -8,6 +8,8 @@ import { takeDeckFromUrl } from "./components/DeckShare";
 import { Help } from "./components/Help";
 import { BanList } from "./components/BanList";
 import { Records } from "./components/Records";
+import { TutorialScreen, markDone } from "./tutorial/TutorialScreen";
+import { LESSONS } from "@core-duel/shared";
 import { ReplayBar } from "./replay/ReplayBar";
 import type { ReplayApi } from "./replay/player";
 import type { ReplayRecord } from "./replay/store";
@@ -20,7 +22,7 @@ import { PreDuelOverlay } from "./online/OnlinePanel";
 // 공유 링크로 들어왔으면 시작할 때 한 번만 읽는다
 const SHARED_DECK = takeDeckFromUrl();
 
-type Screen = "lobby" | "decks" | "editor" | "help" | "ban" | "records" | "duel";
+type Screen = "lobby" | "decks" | "editor" | "help" | "ban" | "records" | "duel" | "tutorial";
 
 export function App() {
   return (
@@ -80,6 +82,42 @@ function Shell() {
     }
   };
 
+  // 튜토리얼: 고른 레슨과, 듀얼에서 돌아올 때 보여 줄 레슨
+  const [tutSel, setTutSel] = useState<string | null>(null);
+  const [inTutorial, setInTutorial] = useState(false);
+  const startTutorial = async (id: string) => {
+    const idx = LESSONS.findIndex((l) => l.id === id);
+    const lesson = LESSONS[idx];
+    if (!lesson) return;
+    setBusy(true);
+    try {
+      const [{ createTutorialDuel }, compiled] = await Promise.all([import("./tutorial/controller"), import("./tutorial/compiled.json")]);
+      const data = (compiled.default as unknown as Record<string, import("./tutorial/controller").CompiledLesson>)[id];
+      const next = LESSONS[idx + 1];
+      let ctl: DuelController | null = null;
+      ctl = await createTutorialDuel(lesson, data, {
+        hasNext: !!next,
+        onDone: () => markDone(id),
+        onNav: (to) => {
+          ctl?.dispose();
+          setDuel(null);
+          if (to === "retry") return void startTutorial(id);
+          setTutSel(to === "next" && next ? next.id : id);
+          setInTutorial(false);
+          setScreen("tutorial");
+        },
+      });
+      setDuel(ctl);
+      setInTutorial(true);
+      setScreen("duel");
+    } catch (e) {
+      console.error(e);
+      toast("튜토리얼을 열지 못했습니다. 새로고침 후 다시 시도하세요.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const startOnline = (ctl: DuelController) => {
     setDuel(ctl);
     setScreen("duel");
@@ -89,7 +127,8 @@ function Shell() {
   const exitDuel = () => {
     duel?.dispose();
     setDuel(null);
-    setScreen(replayCtl ? "records" : "lobby");
+    setScreen(replayCtl ? "records" : inTutorial ? "tutorial" : "lobby");
+    setInTutorial(false);
     setReplayCtl(null);
   };
   const watchReplay = async (r: ReplayRecord) => {
@@ -142,12 +181,14 @@ function Shell() {
           goHelp={() => setScreen("help")}
           goBan={() => setScreen("ban")}
           goRecords={() => setScreen("records")}
+          goTutorial={() => setScreen("tutorial")}
           toast={toast}
           onLocal={startLocal}
           localBusy={busy}
         />
       )}
       {screen === "help" && <Help onBack={() => setScreen("lobby")} />}
+      {screen === "tutorial" && <TutorialScreen key={tutSel ?? "none"} initial={tutSel} onBack={() => setScreen("lobby")} onStart={(id) => !busy && startTutorial(id)} />}
       {screen === "ban" && <BanList onBack={() => setScreen("lobby")} />}
       {screen === "records" && <Records onBack={() => setScreen("lobby")} onWatch={watchReplay} />}
       {screen === "duel" && replayCtl && <ReplayBar ctl={replayCtl} onClose={exitDuel} />}

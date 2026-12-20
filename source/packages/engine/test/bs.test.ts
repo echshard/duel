@@ -268,4 +268,19 @@ describe('BS', () => {
     expect(d.lp(1)).toBe(3000);
     noErrors(d);
   });
+
+  it('스카이블루 • BC 펜듈럼: 묘지의 "코어" 몬스터도 특수 소환할 수 있다 (효과 무효), 벨로 막을 수 있다', async () => {
+    const d = await duel({ hand: ['스카이블루 • BC'], grave: ['바이오 코어 A'], deck: ['바이오 코어 H'] }, { hand: ['벨'] });
+    d.idle('activate', '스카이블루 • BC', '펜듈럼 존');
+    d.auto();
+    d.idle('activate', '스카이블루 • BC', '펜듈럼:');
+    // 상대는 묘지에서 특수 소환하는 효과라 벨로 대응할 수 있다
+    expect(d.prompt.kind).toBe('chain');
+    d.chain();
+    d.select(['바이오 코어 A']);
+    d.auto();
+    expect(d.names(0, 'mzone')).toContain('바이오 코어 A');
+    expect(d.names(0, 'hand')).toContain('스카이블루 • BC');
+    noErrors(d);
+  });
 });

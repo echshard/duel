@@ -1,0 +1,58 @@
+/* ───────── 튜토리얼 목록 ───────── */
+.tut { flex: 1; min-height: 0; display: grid; grid-template-rows: auto minmax(0, 1fr); }
+.tut-body { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr); gap: 24px; padding: 6px 32px 0; min-height: 0; }
+.tut-list, .tut-detail { overflow-y: auto; padding-bottom: 48px; min-height: 0; }
+
+.tut-sec { margin-bottom: 26px; }
+.tut-sec h2 { font-size: 19px; font-weight: 900; letter-spacing: -0.02em; margin: 6px 0 4px; }
+.tut-lead { font-size: 13.5px; color: var(--ink-2); margin: 0 0 12px; line-height: 1.6; }
+
+/* 기초: 차례대로 이어지는 길 */
+.tut-path { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; position: relative; }
+.tut-path::before { content: ''; position: absolute; left: 25px; top: 18px; bottom: 18px; width: 2px; background: #1f3650; }
+.tut-item { position: relative; display: flex; align-items: center; gap: 12px; width: 100%; border: 0; text-align: left; padding: 10px 14px; border-radius: 12px; background: rgba(12, 23, 38, 0.85); box-shadow: inset 0 0 0 1px #1f3650; color: var(--ink); cursor: pointer; }
+.tut-item:hover { box-shadow: inset 0 0 0 1px #2f5577; }
+.tut-item.on { box-shadow: inset 0 0 0 2px var(--teal); background: #10283a; }
+.ti-num { flex: none; width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; font-size: 12px; font-weight: 900; background: #142338; color: var(--ink-2); font-variant-numeric: tabular-nums; z-index: 1; }
+.tut-item.done .ti-num { background: #1f7a4d; color: #e4fff0; }
+.tut-item.next .ti-num { background: var(--gold); color: #2b1d02; }
+.ti-text { display: grid; gap: 2px; min-width: 0; }
+.ti-text b { font-size: 14.5px; font-weight: 800; }
+.ti-text small { font-size: 12.5px; color: var(--ink-2); }
+.tut-item.small { padding: 8px 10px; margin-top: 8px; background: rgba(8, 16, 28, 0.6); }
+.tut-item.small .ti-num { width: 20px; height: 20px; font-size: 10px; }
+
+/* 덱: 테마별 카드 */
+.tut-tracks { display: grid; gap: 10px; }
+.tut-track { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 14px; align-items: start; padding: 12px 14px; border-radius: 14px; background: rgba(12, 23, 38, 0.85); box-shadow: inset 0 0 0 1px #1f3650; border-left: 4px solid var(--c); }
+.tt-art { width: 104px; }
+.tt-art .card-frame, .tt-art .card-full { width: 280px; zoom: 0.37; }
+.tt-name { font-size: 16px; font-weight: 900; color: #fff; }
+.tt-body p { font-size: 13px; line-height: 1.6; color: #c6d2de; margin: 4px 0 0; }
+
+/* 오른쪽: 고른 레슨 설명 */
+.tut-intro { padding: 22px 26px 26px; border-radius: 16px; background: rgba(12, 23, 38, 0.85); box-shadow: inset 0 0 0 1px #1f3650; }
+.tut-kicker { font-size: 12px; font-weight: 800; color: #7fe0c8; }
+.tut-intro h2 { font-size: 22px; font-weight: 900; letter-spacing: -0.02em; margin: 4px 0 12px; }
+.tut-intro p { font-size: 14.5px; line-height: 1.78; color: #d6e0ea; margin: 0 0 10px; }
+.tut-intro p b, .tut-done p b { color: #ffd257; font-weight: 800; }
+.rt-line { display: block; }
+.rt-line + .rt-line { margin-top: 4px; }
+.tut-cards { display: flex; gap: 10px; flex-wrap: wrap; margin: 14px 0 4px; }
+.tut-card .card-frame, .tut-card .card-full { width: 280px; zoom: 0.5; }
+.tut-start { display: flex; align-items: center; gap: 14px; justify-content: space-between; flex-wrap: wrap; margin-top: 18px; padding-top: 16px; border-top: 1px solid #1f3650; }
+.tut-start .muted { font-size: 12.5px; }
+.tut-empty { display: grid; gap: 14px; justify-items: start; padding: 30px 26px; border-radius: 16px; border: 1px dashed #2a4562; color: var(--ink-2); }
+
+@media (max-width: 860px) {
+  .tut-body { grid-template-columns: 1fr; padding: 4px 14px 0; }
+  .tut .dl-top { padding: 12px 14px 6px; }
+  .tut .tut-detail { display: none; }
+  .tut.has-sel .tut-list { display: none; }
+  .tut.has-sel .tut-detail { display: block; }
+  .tut-intro { padding: 16px 16px 20px; }
+  .tut-card .card-frame, .tut-card .card-full { zoom: 0.4; }
+  .tt-art { width: 84px; }
+  .tt-art .card-frame, .tt-art .card-full { zoom: 0.3; }
+  .tut-start .btn { width: 100%; }
+}

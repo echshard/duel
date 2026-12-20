@@ -25,6 +25,30 @@ export interface ControllerState {
   chat?: ChatLine[];
   /** 온라인: 서버와 연결되어 있는지 */
   online?: boolean;
+  /** 튜토리얼: 지금 단계 안내 */
+  tutorial?: TutorialView;
+}
+
+/** 튜토리얼 안내 상태 */
+export interface TutorialView {
+  title: string;
+  /** 지금 단계 번호 (0부터)와 전체 단계 수 */
+  step: number;
+  total: number;
+  /** 안내 문구 (자동으로 진행 중이면 null) */
+  say: string | null;
+  /** 반짝일 카드 위치 (refKey) */
+  targets: string[];
+  /** 고를 카드 (이름이 같은 카드는 어느 것이든 된다) */
+  codes: number[];
+  /** 눌러야 할 버튼의 응답 (JSON) */
+  expect: string | null;
+  /** 틀린 것을 누른 횟수 (흔들림 연출용) */
+  wrong: number;
+  /** 끝났으면 마무리 설명 */
+  done: string[] | null;
+  /** 진행이 어긋나 자유롭게 두는 중 */
+  free: boolean;
 }
 
 export interface DuelController {
@@ -39,4 +63,8 @@ export interface DuelController {
   chat?(text: string): void;
   /** 듀얼 중에 체인 확인 방식 바꾸기 */
   setChainMode?(mode: ChainMode): void;
+  /** 튜토리얼: 끝난 뒤 다음 레슨 / 다시 하기 / 목록 */
+  tutorialNav?(to: 'next' | 'retry' | 'list'): void;
+  /** 튜토리얼: 다음 레슨이 있는지 */
+  tutorialHasNext?: boolean;
 }

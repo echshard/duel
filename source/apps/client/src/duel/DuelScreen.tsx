@@ -5,6 +5,7 @@ import { CARDS_BY_ID } from '../data';
 import { CardDetail } from '../components/CardDetail';
 import { LinkMarkers } from '../components/CardFrame';
 import { type Boss, LiveArt, preloadBossArt, useBosses } from '../components/LiveArt';
+import { refKey } from './refKey';
 import type { DuelController } from './controller';
 import { setBgm, sfx } from '../audio';
 import { effectClause } from './effectText';
@@ -51,12 +52,6 @@ const FIELD_LOC = LOC.MZONE | LOC.SZONE | LOC.FZONE | LOC.PZONE;
 
 const isFaceDown = (pos: number) => (pos & (POS.FACEDOWN_ATTACK | POS.FACEDOWN_DEFENSE)) !== 0;
 const isDefense = (pos: number) => (pos & (POS.FACEUP_DEFENSE | POS.FACEDOWN_DEFENSE)) !== 0;
-/** 엔진의 위치 표기(펜듈럼 존, 필드 존)를 화면의 칸 번호로 맞춘 키 */
-const refKey = (r: CardRef) => {
-  const l = r.l & LOC.OVERLAY ? 'o' : r.l === LOC.FZONE || r.l === LOC.PZONE ? LOC.SZONE : r.l;
-  const s = r.l === LOC.FZONE ? 5 : r.l === LOC.PZONE ? (r.s === 0 ? 0 : 4) : r.s;
-  return `${r.c}:${l}:${s}${r.o !== undefined ? `:${r.o}` : ''}`;
-};
 const onField = (r: CardRef) => !(r.l & LOC.OVERLAY) && (r.l & FIELD_LOC) !== 0;
 const cardOf = (code: number): Card | undefined => (code ? CARDS_BY_ID.get(code) : undefined);
 const nameOf = (code: number) => cardOf(code)?.name ?? (code ? `카드 ${code}` : '뒷면 카드');
@@ -473,6 +468,28 @@ export function DuelScreen({
   const [infoOpen, setInfoOpen] = useState(false);
   const [now, setNow] = useState(Date.now());
   const arenaRef = useRef<HTMLDivElement>(null);
+  // 튜토리얼: 지금 눌러야 할 카드·버튼을 반짝이게 (화면이 다시 그려질 때마다 다시 붙인다)
+  const tut = s.tutorial;
+  useLayoutEffect(() => {
+    document.querySelectorAll('.tut-hi').forEach((el) => el.classList.remove('tut-hi'));
+    if (!tut || !tut.say || tut.free) return;
+    const mark = (el: Element | null) => el?.classList.add('tut-hi');
+    for (const k of tut.targets) {
+      if (k === 'extra-pile') mark(document.querySelector('[data-pile="0:extra"]'));
+      else document.querySelectorAll(`[data-ref="${k}"] , [data-pref="${k}"]`).forEach(mark);
+    }
+    if (tut.codes.length) document.querySelectorAll('.pick[data-pcode], .xtray-card[data-pcode]').forEach((el) => {
+      if (tut.codes.includes(Number(el.getAttribute('data-pcode')))) mark(el);
+    });
+    if (tut.expect) {
+      document.querySelectorAll('[data-ans]').forEach((el) => {
+        if (el.getAttribute('data-ans') === tut.expect) mark(el);
+      });
+      const ex = JSON.parse(tut.expect) as Answer;
+      if ('phase' in ex) mark(document.querySelector('.phase-btn'));
+      if (ex.kind === 'select' || ex.kind === 'sum') document.querySelectorAll('[data-ans-select]').forEach(mark);
+    }
+  });
   const queue = useRef<Fx[]>([]);
   const playing = useRef(false);
   const seenSt = useRef<unknown>(null);
@@ -1386,10 +1403,11 @@ export function DuelScreen({
             className="ghost danger"
             disabled={!!st.result}
             onClick={() => {
-              if (window.confirm('항복하시겠습니까?')) ctl.surrender();
+              if (tut) ctl.surrender();
+              else if (window.confirm('항복하시겠습니까?')) ctl.surrender();
             }}
           >
-            항복
+            {tut ? '튜토리얼 나가기' : '항복'}
           </button>
           )}
         </div>
@@ -1452,7 +1470,7 @@ export function DuelScreen({
 
         {/* 페이즈 버튼 + 남은 시간 */}
         <div className="phase-dock" onClick={(e) => e.stopPropagation()}>
-          {s.mode !== 'replay' && onChainMode && !st.result && (
+          {s.mode !== 'replay' && onChainMode && !tut && !st.result && (
             <button
               type="button"
               className={`chain-mode cm-${CHAIN_MODES[chainMode].key}`}
@@ -1468,20 +1486,20 @@ export function DuelScreen({
             <div className="phase-menu" role="menu">
               {prompt.kind === 'idle' && (
                 <>
-                  <button type="button" role="menuitem" disabled={!prompt.canBattle} onClick={() => send({ kind: 'idle', phase: 'battle' })}>
+                  <button type="button" role="menuitem" disabled={!prompt.canBattle} onClick={() => send({ kind: 'idle', phase: 'battle' })} data-ans={JSON.stringify({ kind: 'idle', phase: 'battle' })}>
                     배틀 페이즈
                   </button>
-                  <button type="button" role="menuitem" disabled={!prompt.canEnd} onClick={() => send({ kind: 'idle', phase: 'end' })}>
+                  <button type="button" role="menuitem" disabled={!prompt.canEnd} onClick={() => send({ kind: 'idle', phase: 'end' })} data-ans={JSON.stringify({ kind: 'idle', phase: 'end' })}>
                     엔드 페이즈 (턴 종료)
                   </button>
                 </>
               )}
               {prompt.kind === 'battle' && (
                 <>
-                  <button type="button" role="menuitem" disabled={!prompt.canM2} onClick={() => send({ kind: 'battle', phase: 'main2' })}>
+                  <button type="button" role="menuitem" disabled={!prompt.canM2} onClick={() => send({ kind: 'battle', phase: 'main2' })} data-ans={JSON.stringify({ kind: 'battle', phase: 'main2' })}>
                     메인 페이즈 2
                   </button>
-                  <button type="button" role="menuitem" disabled={!prompt.canEnd} onClick={() => send({ kind: 'battle', phase: 'end' })}>
+                  <button type="button" role="menuitem" disabled={!prompt.canEnd} onClick={() => send({ kind: 'battle', phase: 'end' })} data-ans={JSON.stringify({ kind: 'battle', phase: 'end' })}>
                     엔드 페이즈 (턴 종료)
                   </button>
                 </>
@@ -1674,6 +1692,8 @@ export function DuelScreen({
         />
       )}
 
+      {tut && <TutorialGuide tut={tut} ctl={ctl} busy={!!fx} />}
+
       {s.cover && !st.result && (
         <div className="cover">
           <div className="cover-box">
@@ -1700,6 +1720,74 @@ export function DuelScreen({
           </div>
         </div>
       )}
+    </div>
+  );
+}
+
+/* ───────────── 튜토리얼 안내 ───────────── */
+/** **굵게** 만 지원하는 짧은 글 */
+export function TutText({ text }: { text: string }) {
+  const parts = text.split(/(\*\*[^*]+\*\*)/g);
+  return <>{parts.map((p, i) => (p.startsWith('**') && p.endsWith('**') ? <b key={i}>{p.slice(2, -2)}</b> : <span key={i}>{p}</span>))}</>;
+}
+
+function TutorialGuide({ tut, ctl, busy }: { tut: NonNullable<ReturnType<DuelController['get']>['tutorial']>; ctl: DuelController; busy: boolean }) {
+  const [min, setMin] = useState(false);
+  // 마지막 연출이 끝나고 완성된 필드를 잠깐 보여 준 뒤 마무리 창
+  const [settled, setSettled] = useState(false);
+  useEffect(() => {
+    if (!tut.done || busy) return setSettled(false);
+    const t = window.setTimeout(() => setSettled(true), 1400);
+    return () => window.clearTimeout(t);
+  }, [tut.done, busy]);
+  if (tut.done && !settled) return null;
+  if (tut.done)
+    return (
+      <div className="cover tut-done">
+        <div className="cover-box">
+          <span className="tut-kicker">완료</span>
+          <h2>{tut.title}</h2>
+          {tut.done.map((t, i) => (
+            <p key={i}>
+              <TutText text={t} />
+            </p>
+          ))}
+          <div className="tut-done-btns">
+            <button type="button" className="btn" onClick={() => ctl.tutorialNav?.('retry')}>
+              다시 하기
+            </button>
+            <button type="button" className="btn" onClick={() => ctl.tutorialNav?.('list')}>
+              목록으로
+            </button>
+            {ctl.tutorialHasNext && (
+              <button type="button" className="btn primary" onClick={() => ctl.tutorialNav?.('next')} autoFocus>
+                다음 레슨
+              </button>
+            )}
+          </div>
+        </div>
+      </div>
+    );
+  return (
+    <div className={`tut-guide${min ? ' min' : ''}${tut.say ? '' : ' auto'}`} key={`w${tut.wrong}`} data-wrong={tut.wrong > 0 ? '1' : undefined}>
+      <div className="tut-head">
+        <span className="tut-title">{tut.title}</span>
+        <span className="tut-count">
+          {Math.min(tut.step + 1, tut.total)} / {tut.total}
+        </span>
+        <button type="button" className="tut-min" onClick={() => setMin((x) => !x)} aria-label={min ? '안내 펼치기' : '안내 접기'}>
+          {min ? '펼치기' : '접기'}
+        </button>
+      </div>
+      <div className="tut-bar" aria-hidden="true">
+        <i style={{ width: `${(Math.min(tut.step, tut.total) / Math.max(1, tut.total)) * 100}%` }} />
+      </div>
+      {!min && (
+        <p className="tut-say">
+          {tut.say ? <TutText text={tut.say} /> : <span className="tut-wait">진행 중…</span>}
+        </p>
+      )}
+      {!min && tut.wrong > 0 && tut.say && <p className="tut-wrong">반짝이는 카드나 버튼을 눌러 주세요.</p>}
     </div>
   );
 }
@@ -1979,7 +2067,7 @@ function BottomDock({
             const kind = summonWord(card, 'special').replace(' 소환', '');
             const lv = card?.link ? `링크 ${card.link}` : card?.rank ? `랭크 ${card.rank}` : card?.level ? `레벨 ${card.level}` : '';
             return (
-              <button key={key} type="button" className="xtray-card" onClick={() => onChoose(key, c.code)} onMouseEnter={() => onInspect(c.code)} onFocus={() => onInspect(c.code)}>
+              <button key={key} type="button" data-pcode={c.code} className="xtray-card" onClick={() => onChoose(key, c.code)} onMouseEnter={() => onInspect(c.code)} onFocus={() => onInspect(c.code)}>
                 <span className="tray-art">
                   <Piece view={{ ...c, pos: POS.FACEUP_ATTACK }} size="md" />
                   {n > 1 && <span className="tray-n">×{n}</span>}
@@ -2006,7 +2094,7 @@ function BottomDock({
           <b className="dock-name">{nameOf(dock.code)}</b>
           <div className="dock-actions">
             {dock.actions.map((a, i) => (
-              <button key={i} type="button" className="dock-btn" onClick={() => onPick(a.answer)} autoFocus={i === 0}>
+              <button key={i} type="button" className="dock-btn" data-ans={JSON.stringify(a.answer)} onClick={() => onPick(a.answer)} autoFocus={i === 0}>
                 {a.label}
               </button>
             ))}
@@ -2212,7 +2300,7 @@ function PromptBar({
           const cl = effectClause(cardOf(o.card.code), o.card.desc);
           const label = o.card.desc && o.card.desc !== '효과' ? o.card.desc : cl?.no ? `${cl.no} 효과` : '효과';
           return (
-            <button key={o.i} type="button" className="bar-chain" onClick={() => send({ kind: 'chain', i: o.i })} onMouseEnter={() => onInspect(o.card.code)}>
+            <button key={o.i} type="button" className="bar-chain" onClick={() => send({ kind: 'chain', i: o.i })} data-ans={JSON.stringify({ kind: 'chain', i: o.i })} onMouseEnter={() => onInspect(o.card.code)}>
               <Piece view={{ code: o.card.code, pos: POS.FACEUP_ATTACK }} size="sm" />
               <span className="bc-body">
                 <span className="bc-head">
@@ -2233,7 +2321,7 @@ function PromptBar({
     );
     if (!prompt.forced)
       actions = (
-        <button type="button" className="bar-btn" onClick={() => send({ kind: 'chain', i: null })} autoFocus>
+        <button type="button" className="bar-btn" onClick={() => send({ kind: 'chain', i: null })} data-ans={JSON.stringify({ kind: 'chain', i: null })} autoFocus>
           체인하지 않음
         </button>
       );
@@ -2244,12 +2332,12 @@ function PromptBar({
     actions = (
       <>
         {prompt.cancel && (
-          <button type="button" className="bar-btn quiet" onClick={() => send({ kind: 'select', picks: null })}>
+          <button type="button" className="bar-btn quiet" onClick={() => send({ kind: 'select', picks: null })} data-ans={JSON.stringify({ kind: 'select', picks: null })}>
             취소
           </button>
         )}
         {!(prompt.max === 1 && prompt.min === 1) && (
-          <button type="button" className="bar-btn" disabled={!ok} onClick={() => send({ kind: 'select', picks })}>
+          <button type="button" className="bar-btn" disabled={!ok} onClick={() => send({ kind: 'select', picks })} data-ans-select="1">
             결정
           </button>
         )}
@@ -2260,7 +2348,7 @@ function PromptBar({
     text = matKindOf(prompt.hint) ? (prompt.unselect.length ? '고른 카드를 다시 누르면 뺍니다' : '빛나는 카드를 누르세요') : `${prompt.hint ?? '카드를 고르세요'} (${prompt.unselect.length}장 고름${prompt.unselect.length ? ', 고른 카드를 다시 누르면 뺍니다' : ''})`;
     if (prompt.canFinish || prompt.canCancel)
       actions = (
-        <button type="button" className="bar-btn" onClick={() => send({ kind: 'unselect', i: null })}>
+        <button type="button" className="bar-btn" onClick={() => send({ kind: 'unselect', i: null })} data-ans={JSON.stringify({ kind: 'unselect', i: null })}>
           {prompt.canFinish ? '결정' : '취소'}
         </button>
       );
@@ -2284,7 +2372,7 @@ function PromptBar({
 /* ───────────── 가운데 창 (필드 밖 카드 고르기, 예/아니오 등) ───────────── */
 function PromptDialog({ prompt, picks, setPicks, send, onInspect }: { prompt: Prompt; picks: number[]; setPicks: (p: number[]) => void; send: (a: Answer) => void; onInspect: (code: number) => void }) {
   const cardBtn = (pc: PromptCard, i: number, selected: boolean, onClick: () => void, extra?: string) => (
-    <button key={i} type="button" className={`pick${selected ? ' on' : ''}`} onClick={onClick} onMouseEnter={() => pc.code && onInspect(pc.code)}>
+    <button key={i} type="button" data-pcode={pc.code} data-pref={refKey(pc.ref)} className={`pick${selected ? ' on' : ''}`} onClick={onClick} onMouseEnter={() => pc.code && onInspect(pc.code)}>
       <Piece view={{ code: pc.code, pos: pc.code === 0 && pc.pos ? pc.pos : POS.FACEUP_ATTACK }} size="md" />
       <span className="pick-name">{nameOf(pc.code)}</span>
       <span className="pick-loc">
@@ -2369,10 +2457,10 @@ function PromptDialog({ prompt, picks, setPicks, send, onInspect }: { prompt: Pr
             </div>
           </div>
           <div className="dialog-actions">
-            <button type="button" className="btn" onClick={() => send({ kind: 'effectyn', yes: false })}>
+            <button type="button" className="btn" onClick={() => send({ kind: 'effectyn', yes: false })} data-ans={JSON.stringify({ kind: 'effectyn', yes: false })}>
               발동하지 않음
             </button>
-            <button type="button" className="btn primary" onClick={() => send({ kind: 'effectyn', yes: true })} autoFocus>
+            <button type="button" className="btn primary" onClick={() => send({ kind: 'effectyn', yes: true })} data-ans={JSON.stringify({ kind: 'effectyn', yes: true })} autoFocus>
               발동
             </button>
           </div>
@@ -2385,10 +2473,10 @@ function PromptDialog({ prompt, picks, setPicks, send, onInspect }: { prompt: Pr
       title = prompt.desc;
       body = (
         <div className="dialog-actions">
-          <button type="button" className="btn" onClick={() => send({ kind: 'yesno', yes: false })}>
+          <button type="button" className="btn" onClick={() => send({ kind: 'yesno', yes: false })} data-ans={JSON.stringify({ kind: 'yesno', yes: false })}>
             아니오
           </button>
-          <button type="button" className="btn primary" onClick={() => send({ kind: 'yesno', yes: true })} autoFocus>
+          <button type="button" className="btn primary" onClick={() => send({ kind: 'yesno', yes: true })} data-ans={JSON.stringify({ kind: 'yesno', yes: true })} autoFocus>
             예
           </button>
         </div>
@@ -2400,7 +2488,7 @@ function PromptDialog({ prompt, picks, setPicks, send, onInspect }: { prompt: Pr
       body = (
         <div className="options">
           {prompt.options.map((o) => (
-            <button key={o.i} type="button" className="btn opt" onClick={() => send({ kind: 'option', i: o.i })}>
+            <button key={o.i} type="button" className="btn opt" onClick={() => send({ kind: 'option', i: o.i })} data-ans={JSON.stringify({ kind: 'option', i: o.i })}>
               {o.desc}
             </button>
           ))}
@@ -2416,12 +2504,12 @@ function PromptDialog({ prompt, picks, setPicks, send, onInspect }: { prompt: Pr
           {grouped(prompt.cards, (c, i) => cardBtn(c, i, picks.includes(i), () => (quick ? send({ kind: 'select', picks: [i] }) : toggle(i, prompt.max))))}
           <div className="dialog-actions">
             {prompt.cancel && (
-              <button type="button" className="btn" onClick={() => send({ kind: 'select', picks: null })}>
+              <button type="button" className="btn" onClick={() => send({ kind: 'select', picks: null })} data-ans={JSON.stringify({ kind: 'select', picks: null })}>
                 취소
               </button>
             )}
             {!quick && (
-              <button type="button" className="btn primary" disabled={!ok} onClick={() => send({ kind: 'select', picks })}>
+              <button type="button" className="btn primary" disabled={!ok} onClick={() => send({ kind: 'select', picks })} data-ans-select="1">
                 결정 ({picks.length})
               </button>
             )}
@@ -2443,7 +2531,7 @@ function PromptDialog({ prompt, picks, setPicks, send, onInspect }: { prompt: Pr
           <div className="dialog-actions">
             <span className="muted">고른 카드를 다시 누르면 취소됩니다.</span>
             {(prompt.canFinish || prompt.canCancel) && (
-              <button type="button" className={prompt.canFinish ? 'btn primary' : 'btn'} onClick={() => send({ kind: 'unselect', i: null })}>
+              <button type="button" className={prompt.canFinish ? 'btn primary' : 'btn'} onClick={() => send({ kind: 'unselect', i: null })} data-ans={JSON.stringify({ kind: 'unselect', i: null })}>
                 {prompt.canFinish ? '결정' : '취소'}
               </button>
             )}
@@ -2460,7 +2548,7 @@ function PromptDialog({ prompt, picks, setPicks, send, onInspect }: { prompt: Pr
           <div className="picks">{prompt.cards.map((c, i) => cardBtn(c, i, picks.includes(i), () => toggle(i, 99), `값 ${c.value.join('/')}`))}</div>
           <div className="dialog-actions">
             <LevelGauge info={{ kind: 'sum', cur: total, target: prompt.target, atLeast: prompt.atLeast, name: null }} />
-            <button type="button" className="btn primary" onClick={() => send({ kind: 'sum', picks })}>
+            <button type="button" className="btn primary" onClick={() => send({ kind: 'sum', picks })} data-ans-select="1">
               결정
             </button>
           </div>
@@ -2475,7 +2563,7 @@ function PromptDialog({ prompt, picks, setPicks, send, onInspect }: { prompt: Pr
       body = (
         <div className="options pos-options">
           {prompt.positions.map((p) => (
-            <button key={p} type="button" className="pos-opt" onClick={() => send({ kind: 'position', position: p })}>
+            <button key={p} type="button" className="pos-opt" onClick={() => send({ kind: 'position', position: p })} data-ans={JSON.stringify({ kind: 'position', position: p })}>
               <Piece view={{ code: p & (POS.FACEDOWN_ATTACK | POS.FACEDOWN_DEFENSE) ? 0 : prompt.code, pos: p }} size="md" />
               <span>{label[p]}</span>
             </button>
@@ -2490,7 +2578,7 @@ function PromptDialog({ prompt, picks, setPicks, send, onInspect }: { prompt: Pr
       body = (
         <div className="options">
           {prompt.options.map((n, i) => (
-            <button key={i} type="button" className="btn opt" onClick={() => send({ kind: 'number', i })}>
+            <button key={i} type="button" className="btn opt" onClick={() => send({ kind: 'number', i })} data-ans={JSON.stringify({ kind: 'number', i })}>
               {n}
             </button>
           ))}
