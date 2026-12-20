@@ -110,7 +110,7 @@ describe('공용 패 트랩', () => {
 describe('금제 (2026년 12월)', () => {
   it('준제한 2장, 제한 1장 (12월 19일 개정)', async () => {
     const banlist = (await import('../../../config/banlist.json', { with: { type: 'json' } })).default as { limits: Record<string, number> };
-    expect(banlist.limits).toMatchObject({ '100107': 2, '100309': 2, '100311': 2, '100401': 2, '100201': 2, '100402': 1 });
+    expect(banlist.limits).toMatchObject({ '100107': 1, '100309': 2, '100311': 2, '100401': 2, '100201': 2, '100402': 1 });
     expect(banlist.limits['100208']).toBeUndefined();
     expect(banlist.limits['100301']).toBeUndefined();
   });
