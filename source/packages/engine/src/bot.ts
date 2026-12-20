@@ -158,6 +158,9 @@ export function botAnswer({ prompt: p, view, cards, mem }: BotInput): Answer {
   /** 덱이 얼마 안 남으면 덱을 쓰는 효과를 아낀다 */
   const lowDeck = mine.deck <= 6;
 
+  const oppFaceUp = () => theirs.mzone.some((c) => c && !(c.pos & (POS.FACEDOWN_DEFENSE | POS.FACEDOWN_ATTACK))) || theirs.szone.some((c) => c && !!c.code && !(c.pos & (POS.FACEDOWN_DEFENSE | POS.FACEDOWN_ATTACK)));
+  const normalDone = () => [...mem.used.keys()].some((k) => /:(summon|mset):/.test(k));
+  const aIn = () => inHand(S.A) || onField(S.A);
   /* ───── 확격보: 확보의 코스트로 부숴도 되는 내 카드 ───── */
   const isHgb = (code: number) => ((cardOf(code)?.archetypes as string[] | undefined) ?? []).includes('HGB');
   const hgbSkyAnywhere = (n: string = N.sky) => mine.grave.some((c) => name(c.code) === n) || mine.banished.some((c) => name(c.code) === n);
@@ -201,7 +204,7 @@ export function botAnswer({ prompt: p, view, cards, mem }: BotInput): Answer {
     };
     let s = base[n] ?? (cardOf(c.code)?.types.includes('monster') ? 30 + atkOf(v) / 200 : 25);
     if (n === N.rout && v?.level === 1) s = 5;
-    if (c.ref.l & (LOC.SZONE | LOC.PZONE)) s = Math.min(s, 15);
+    if (c.ref.l & (LOC.SZONE | LOC.PZONE)) s = v?.equipTo ? 60 : Math.min(s, 15); // 장착된 코어는 아낀다
     // 스카이블루 A가 있으면 다른 확격보 필드 카드는 제외되지 않는다 (하우스 룰: 코스트로 골라도 그대로 남음)
     if (onField(N.A) && n !== N.A && (cardOf(c.code)?.archetypes as string[] | undefined)?.includes('HGB') && c.ref.l & (LOC.MZONE | LOC.SZONE)) s -= 40;
     return s;
@@ -250,6 +253,12 @@ export function botAnswer({ prompt: p, view, cards, mem }: BotInput): Answer {
           else if (n === N.protect) s = !myTurn && view.phase >= 0x08 && view.phase <= 0x80 ? 70 : -1;
           // 확보하고, 격리하고, 보호하라!: 상대 필드에 부술 카드가 있을 때만 (비었으면 내 카드를 부수게 된다)
           else if (n === '확보하고, 격리하고, 보호하라!') s = theirs.mzone.some(Boolean) || theirs.szone.some(Boolean) ? 55 : -1;
+          // DH 리벤지: 상대가 무언가 발동했고 상대 필드에 앞면 카드가 있을 때만 (내 전개 중에 블루를 묘지에서 빼 오지 않게)
+          else if (n === D.revenge) s = oppActing && oppFaceUp() ? 72 : -1;
+          // 장착된 코어의 특수 소환 효과: 상대 턴에, 상대 몬스터(H는 앞면 카드)가 있을 때
+          else if (n === S.A && d.includes('④')) s = !myTurn && theirs.mzone.some((c) => c && (c.atk ?? 0) > 0) && (oppActing || view.phase === 0x08) ? 70 : -1;
+          else if (n === S.D && d.includes('③')) s = !myTurn && theirs.mzone.some((c) => c && (c.def ?? 0) > 0) && (oppActing || view.phase === 0x08) ? 65 : -1;
+          else if (n === S.H && d.includes('②')) s = !myTurn && oppActing && (theirs.mzone.some((c) => c && !(c.pos & POS.FACEDOWN_DEFENSE)) || theirs.szone.some(Boolean)) ? 78 : -1;
           else if (n === N.escape && d.includes('②')) s = 50;
           else if (n === N.escape) s = -1; // 탈출 ①은 메인 페이즈에 직접
           else if (n === N.rout && d.includes('③')) s = oppActing ? 80 : -1;
@@ -284,6 +293,10 @@ export function botAnswer({ prompt: p, view, cards, mem }: BotInput): Answer {
       // 연구소 ②: 확보는 패로 (바로 발동), 함정은 세트
       if (name(mem.lastCode) === N.lab) {
         const o = p.options.find((x) => x.desc.includes(inHand(N.secure) ? '세트' : '패에 넣'));
+        if (o) return { kind: 'option', i: o.i };
+      }
+      if (name(mem.lastCode) === D.revenge) {
+        const o = p.options.find((x) => x.desc.includes(oppFaceUp() ? '무효' : '패에 넣'));
         if (o) return { kind: 'option', i: o.i };
       }
       // 확보로 스카이블루 · 확격보를 가져올 때는 패로 (펜듈럼 존에 놓아 시작)
@@ -364,17 +377,36 @@ export function botAnswer({ prompt: p, view, cards, mem }: BotInput): Answer {
       return pool[Math.floor(Math.random() * pool.length)];
     }
     const oppHasCards = theirs.mzone.some(Boolean) || theirs.szone.some(Boolean);
-    // 1) BS: 바이오 코어 A → D → H → 벨 → ADH → BC
+    // 1) BS: 바이오 코어 A(서치) → D 일반 소환 → D ②로 H → A+H로 벨(BC 서치) → A ③으로 A·D·H 소생
+    //    → 세 장으로 ADH → ADH ①(ADH+벨 릴리스)로 BC 의식 소환 → BC ②로 코어 장착
+    const aReady = inHand(S.A) || onField(S.A);
+    const aUsed = mine.grave.some((c) => name(c.code) === S.A) || mine.banished.some((c) => name(c.code) === S.A);
+    const nonTuner = mine.mzone.some((c) => c && [S.H, S.D, S.sky, S.cat, S.rout].includes(name(c.code)) && !(c.pos & POS.FACEDOWN_DEFENSE));
+    const bsStarter = aReady || inHand(S.cat) || inHand(S.rout) || inHand(S.D) || inHand(S.sky);
     const bs = [
-      !inHand(S.A) && !onField(S.A) && find('activate', S.cat, '펜듈럼 존'),
-      find('activate', S.cat, '펜듈럼:'),
+      // A를 구한다: 플라워캣 펜듈럼 → 코어 서치, 라우트 특소 → ② 서치
+      !aReady && !aUsed && find('activate', S.cat, '펜듈럼 존'),
+      !aReady && !aUsed && find('activate', S.cat, '펜듈럼:'),
+      !aReady && !aUsed && !onField(S.D) && find('spsummon', S.rout),
+      !aReady && !aUsed && find('activate', S.rout, '②'),
       find('spsummon', S.A),
+      // D 일반 소환 → ② (A가 있으면 H, 없으면 A를 덱에서)
       find('summon', S.D),
       onField(S.D) && find('activate', S.D, '②'),
-      !onField(S.D) && !inHand(S.D) && find('summon', S.sky),
+      // 스카이블루 • BS: 라우트·플라워캣을 서치해 이어 간다
+      !aReady && !inHand(S.D) && find('summon', S.sky),
+      !aReady && find('summon', S.cat),
+      // A 옆에 튜너가 아닌 몬스터가 없으면: BC 펜듈럼으로 덱의 코어를 세우거나 H·라우트를 낸다
+      onField(S.A) && !nonTuner && inHand(S.BC) && find('activate', S.BC, '펜듈럼 존'),
+      onField(S.A) && !nonTuner && find('activate', S.BC, '펜듈럼:'),
+      onField(S.A) && !nonTuner && find('summon', S.H),
+      onField(S.A) && !nonTuner && find('spsummon', S.rout),
       onField(S.A) && find('spsummon', S.bell),
       find('spsummon', S.ADH),
       inHand(S.BC) && find('activate', S.ADH, '①'),
+      // 초동이 없으면 BC를 펜듈럼 존에 두고 덱에서 A를 (효과는 무효지만 튜너)
+      !bsStarter && inHand(S.BC) && find('activate', S.BC, '펜듈럼 존'),
+      !onField(S.A) && find('activate', S.BC, '펜듈럼:'),
       find('activate', S.sky, '②'),
       find('spsummon', S.rout),
       find('activate', S.rout, '②'),
@@ -451,7 +483,13 @@ export function botAnswer({ prompt: p, view, cards, mem }: BotInput): Answer {
         let s = 0;
         if (a.act === 'activate') {
           if (n === N.isolate || n === N.protect) s = -1; // 상대 차례용
-          else if (n === N.secure) s = fodder().length ? 10 : -1; // 확보: 부숴도 되는 카드가 있을 때만
+          else if (n === D.revenge) s = -1; // 리벤지는 상대가 발동했을 때 체인으로
+          else if (n === N.secure) s = fodder().length ? 10 : -1;
+          // BS 플래닝 ①: 버려도 되는 내 카드가 있을 때만 (벨·BC·ADH·A는 부수지 않는다)
+          else if (n === S.planning && (a.card.desc ?? '').includes('①')) {
+            const cheap = [...mine.mzone, ...mine.szone].some((c) => c && c.code && ![S.BC, S.ADH, S.bell, S.A, S.D].includes(name(c.code)) && !c.equipTo);
+            s = cheap ? 12 : -1;
+          } // 확보: 부숴도 되는 카드가 있을 때만
           else if (n === '확보하고, 격리하고, 보호하라!') s = theirs.mzone.some(Boolean) || theirs.szone.some(Boolean) ? 30 : -1;
           // A의 펜듈럼 효과(내 몬스터 1장 보호)는 상대 턴에 BA를 지킬 때 쓴다
           else if (n === N.A && /보호/.test(a.card.desc ?? '') && view.turnPlayer === view.you) s = -1;
@@ -467,7 +505,7 @@ export function botAnswer({ prompt: p, view, cards, mem }: BotInput): Answer {
           // 확격보 엑스트라 덱 몬스터는 위의 순서로만 낸다 (B를 소재로 차몽을 만드는 식의 손해를 막는다)
           const planned = Object.values(N).includes(n) && fromExtra;
           // 필드의 중요한 몬스터(엑스트라 덱 출신)가 있으면 아무 엑스트라 덱 소환은 하지 않는다
-          const keyOnField = mine.mzone.some((m) => m && (cardOf(m.code)?.types ?? []).some((t) => ['fusion', 'synchro', 'xyz', 'link'].includes(t)) && (m.atk ?? 0) >= 2500);
+          const keyOnField = mine.mzone.some((m) => m && (cardOf(m.code)?.types ?? []).some((t) => ['fusion', 'synchro', 'xyz', 'link', 'ritual'].includes(t)) && ((m.atk ?? 0) >= 2500 || (m.def ?? 0) >= 3000 || [D.bug, D.sciMa, S.ADH].includes(name(m.code))));
           s = planned || (fromExtra && keyOnField) ? -1 : 40 + (c?.atk ?? 0) / 100;
         }
         else if (a.act === 'summon') s = (c?.level ?? 0) <= 4 ? 25 + (c?.atk ?? 0) / 200 : -1; // 릴리스가 필요한 일반 소환은 하지 않는다
@@ -529,6 +567,12 @@ export function botAnswer({ prompt: p, view, cards, mem }: BotInput): Answer {
         const i = pref.indexOf(name(list[k].code));
         return where(k) + (i >= 0 ? i : 50 + value(list[k]));
       };
+      return idx.sort((a, b) => score(a) - score(b));
+    }
+    // ADH ①: ADH(8)와 벨(4)만 릴리스한다 (벨 ②로 다시 나온다). 패의 카드는 아낀다
+    if (/릴리스/.test(hint) && name(mem.lastCode) === S.ADH) {
+      const want = [S.ADH, S.bell];
+      const score = (k: number) => { const i = want.indexOf(name(list[k].code)); return i >= 0 ? i : (list[k].ref.l & LOC.HAND ? 100 : 10) + value(list[k]); };
       return idx.sort((a, b) => score(a) - score(b));
     }
     // 확보 코스트: 부숴도 되는 카드부터
@@ -596,6 +640,12 @@ export function botAnswer({ prompt: p, view, cards, mem }: BotInput): Answer {
       if (name(mem.lastCode) === N.rout && !hgbSkySeen) first = [N.sky, N.cat, ...first];
       // 스카이블루 · 확격보 한 장 시작: 묘지로 보낸 라우트 ①로 라우트를 하나 더 가져와 일반 소환까지 쓴다
       else if (name(mem.lastCode) === N.rout && !onField(N.rout) && !inHand(N.rout) && !inHand(N.cat)) first = [N.rout, N.cat, ...first];
+      // 바이오 코어 A ②: 일반 소환이 남았으면 D(② → H), 이미 했으면 H 대신 BC (펜듈럼으로 덱의 코어를 세운다)
+      if (name(mem.lastCode) === S.A) first = normalDone() ? [S.BC, S.H, S.D] : [S.D, S.H, S.BC];
+      // 벨 ①: BC가 없으면 BC
+      if (name(mem.lastCode) === S.bell && inHand(S.BC)) first = [S.D, S.H, S.A];
+      // BS 라우트 ②: A가 없으면 A
+      if (name(mem.lastCode) === S.rout) first = aIn() ? [S.cat, S.sky, S.H] : [S.A, S.cat, S.sky];
       const want = [...first, ...DH_WANTS, ...searchWants()];
       const score = (k: number) => {
         const i = want.indexOf(name(list[k].code));
@@ -606,6 +656,11 @@ export function botAnswer({ prompt: p, view, cards, mem }: BotInput): Answer {
     if (/특수 소환할|필드에 놓을/.test(hint)) {
       let want = SUMMON_PICK[name(mem.lastCode)] ?? SUMMON_PICK.default;
       if (name(mem.lastCode) === D.fuse && onField(D.sciMa)) want = [D.bug, D.sciMa];
+      // 바이오 코어 D ② / BC 펜듈럼: A가 없으면 A(튜너), 있으면 묘지에 없는 코어 (A ③으로 세 종류를 되살리려고)
+      if (name(mem.lastCode) === S.D || name(mem.lastCode) === S.BC) {
+        const inGy = (n: string) => mine.grave.some((c) => name(c.code) === n);
+        want = !onField(S.A) && !inHand(S.A) ? [S.A, S.H, S.D] : [S.H, S.D, S.A].sort((a, b) => Number(inGy(a)) - Number(inGy(b)));
+      }
       // 제외된 몬스터를 되살릴 때(고양이 ② 등): 차덕(상대가 DH를 대상으로 못 함)부터
       if (list.every((c) => c.ref.l & LOC.REMOVED) && list.some((c) => (cardOf(c.code)?.archetypes as string[] | undefined)?.includes('DH'))) want = [D.chaduk, D.sieun, D.rem, D.cat, D.sky, ...want];
       const score = (k: number) => {
@@ -648,6 +703,13 @@ export function botAnswer({ prompt: p, view, cards, mem }: BotInput): Answer {
     const order = rankCards(list, hint);
     // 스카이블루 ②의 파괴: 한 장만 (레벨 1 라우트 같은 덜 중요한 카드)
     const revive = /특수 소환할/.test(hint) && list.every((c) => c.ref.c === me && c.ref.l & (LOC.GRAVE | LOC.REMOVED));
+    // 묘지의 코어를 장착: 최대한, 이름이 다른 것부터 (A·D·H 각각 효과가 다르다)
+    if (/장착할/.test(hint) && list.every((c) => c.ref.c === me && c.ref.l & LOC.GRAVE)) {
+      const seen = new Set<string>();
+      const first = order.filter((k) => !seen.has(name(list[k].code)) && seen.add(name(list[k].code)));
+      const rest = order.filter((k) => !first.includes(k));
+      return [...first, ...rest].slice(0, max);
+    }
     const n = revive ? max : /파괴할/.test(hint) && list.every((c) => c.ref.c === me) ? Math.max(1, min) : /공격 대상/.test(hint) ? 1 : Math.max(min, 1);
     return order.slice(0, Math.min(Math.max(n, min), max));
   }
