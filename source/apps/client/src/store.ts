@@ -86,10 +86,15 @@ export function useAppState() {
     });
   }, []);
 
+  /** 계정과 맞춘 덱 목록으로 통째로 바꾸기 (고른 덱이 사라졌으면 첫 덱으로) */
+  const replaceDecks = useCallback((decks: Deck[]) => {
+    setState((s) => ({ ...s, decks, selectedDeckId: decks.some((d) => d.id === s.selectedDeckId) ? s.selectedDeckId : decks[0]?.id ?? null }));
+  }, []);
+
   const selectDeck = useCallback((id: string) => setState((s) => ({ ...s, selectedDeckId: id })), []);
   const updateSettings = useCallback((patch: Partial<Settings>) => setState((s) => ({ ...s, settings: { ...s.settings, ...patch } })), []);
 
-  return { state, updateDeck, createDeck, duplicateDeck, deleteDeck, selectDeck, updateSettings };
+  return { state, updateDeck, createDeck, duplicateDeck, deleteDeck, selectDeck, updateSettings, replaceDecks };
 }
 
 export type AppActions = Omit<ReturnType<typeof useAppState>, 'state'>;

@@ -1,3 +1,4 @@
+import type { DeckSyncStatus } from '../online/deckSync';
 import { useEffect, useMemo, useState } from 'react';
 import { type Card, type Deck, DeckCodeError, decodeDeckCode, encodeDeckCode, sortIds, validateDeck } from '@core-duel/shared';
 import { BANLIST, CARDS_BY_ID, KNOWN_IDS } from '../data';
@@ -16,6 +17,14 @@ interface Props {
   toast: (msg: string) => void;
   onBack: () => void;
   onEdit: (deckId: string) => void;
+  sync?: DeckSyncView;
+}
+
+/** 덱 동기화 상태 (App이 넘겨준다) */
+export interface DeckSyncView {
+  status: DeckSyncStatus;
+  user: string | null;
+  retry: () => void;
 }
 
 type Dialog = null | 'export' | 'import' | 'delete' | 'rename' | 'new';
@@ -30,7 +39,7 @@ export function coverOf(d: Deck): Card | null {
   return CARDS_BY_ID.get(ids[0]) ?? null;
 }
 
-export function DeckList({ importCode, onImportShown, state, actions, toast, onBack, onEdit }: Props) {
+export function DeckList({ importCode, onImportShown, state, actions, toast, onBack, onEdit, sync }: Props) {
   const [selId, setSelId] = useState<string | null>(state.selectedDeckId ?? state.decks[0]?.id ?? null);
   const deck = state.decks.find((d) => d.id === selId) ?? state.decks[0];
   const [dialog, setDialog] = useState<Dialog>(null);
@@ -61,6 +70,7 @@ export function DeckList({ importCode, onImportShown, state, actions, toast, onB
         </button>
         <h1>덱</h1>
         <span className="dl-count">{state.decks.length}개</span>
+        {sync && <SyncBadge {...sync} />}
         <div className="dl-top-actions">
           <button type="button" className="dk-btn" onClick={() => open('import')}>
             덱 불러오기
@@ -386,5 +396,26 @@ function HandSim({ deck }: { deck: Deck }) {
         )}
       </p>
     </section>
+  );
+}
+
+/** 덱이 계정에 저장됐는지 */
+function SyncBadge({ status, user, retry }: DeckSyncView) {
+  if (status === 'off' || !user)
+    return (
+      <span className="dl-sync off" title="홈 화면의 온라인 대전에서 로그인하면 덱이 계정에 저장돼요">
+        이 기기에만 저장됨 · 로그인하면 계정에 저장돼요
+      </span>
+    );
+  if (status === 'error')
+    return (
+      <button type="button" className="dl-sync err" onClick={retry}>
+        계정에 저장하지 못했어요 · 다시 시도
+      </button>
+    );
+  return (
+    <span className={`dl-sync ${status}`}>
+      {status === 'saved' ? `${user} 계정에 저장됨` : status === 'loading' ? '계정의 덱을 불러오는 중…' : '계정에 저장하는 중…'}
+    </span>
   );
 }

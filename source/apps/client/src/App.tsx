@@ -17,6 +17,7 @@ import type { LocalStart } from "./components/LocalSetup";
 import type { DuelController } from "./duel/controller";
 import { DuelScreen } from "./duel/DuelScreen";
 import { OnlineProvider, useOnline } from "./online/OnlineContext";
+import { useDeckSync } from "./online/deckSync";
 import { PreDuelOverlay } from "./online/OnlinePanel";
 
 // 공유 링크로 들어왔으면 시작할 때 한 번만 읽는다
@@ -35,6 +36,8 @@ export function App() {
 function Shell() {
   const { state, ...actions } = useAppState();
   const online = useOnline();
+  // 로그인하면 덱을 계정에 저장·불러오기
+  const deckSync = useDeckSync({ decks: state.decks, replaceDecks: actions.replaceDecks, serverUrl: online.serverUrl, token: online.token, userId: online.user?.id ?? null });
   // 공유 링크(#deck=…)로 들어오면 덱 화면에서 불러오기 창을 연다
   const [sharedDeck, setSharedDeck] = useState<string | null>(SHARED_DECK);
   const [screen, setScreen] = useState<Screen>(() => (sharedDeck ? "decks" : "lobby"));
@@ -193,7 +196,7 @@ function Shell() {
       {screen === "records" && <Records onBack={() => setScreen("lobby")} onWatch={watchReplay} />}
       {screen === "duel" && replayCtl && <ReplayBar ctl={replayCtl} onClose={exitDuel} />}
       {screen === "decks" && (
-        <DeckList importCode={sharedDeck} onImportShown={() => setSharedDeck(null)} state={state} actions={actions} toast={toast} onBack={() => setScreen("lobby")} onEdit={editDeck} />
+        <DeckList importCode={sharedDeck} onImportShown={() => setSharedDeck(null)} state={state} actions={actions} toast={toast} onBack={() => setScreen("lobby")} onEdit={editDeck} sync={{ status: deckSync.status, user: online.user?.name ?? null, retry: deckSync.retry }} />
       )}
       {screen === "editor" && (
         <DeckEditor key={editId ?? "none"} state={state} actions={actions} toast={toast} deckId={editId} onBack={() => setScreen("decks")} />

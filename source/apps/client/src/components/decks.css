@@ -268,3 +268,12 @@
 }
 @keyframes edSheet { from { transform: translateY(40px); opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { .ed-detail.open { animation: none; } }
+
+/* 덱이 계정에 저장됐는지 */
+.dl-sync { font-size: 12.5px; color: var(--ink-2); padding: 4px 10px; border-radius: 999px; background: rgba(12, 23, 38, 0.7); box-shadow: inset 0 0 0 1px #1f3650; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+.dl-sync.saved { color: #8fe3b8; box-shadow: inset 0 0 0 1px rgba(80, 200, 140, 0.45); }
+.dl-sync.saved::before { content: '✓ '; }
+.dl-sync.err { color: #ffb4a8; border: 0; cursor: pointer; box-shadow: inset 0 0 0 1px rgba(255, 140, 120, 0.55); font: inherit; font-size: 12.5px; }
+@media (max-width: 700px) {
+  .dl-sync { order: 10; flex-basis: 100%; text-align: center; }
+}
