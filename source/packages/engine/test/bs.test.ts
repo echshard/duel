@@ -283,4 +283,13 @@ describe('BS', () => {
     expect(d.names(0, 'hand')).toContain('스카이블루 • BC');
     noErrors(d);
   });
+
+  it('덱에 남은 카드는 자기 화면에만, 순서를 감춘 채(정렬) 보인다', async () => {
+    const d = await duel({ deck: ['바이오 코어 H', '바이오 코어 A', '바이오 코어 D'] }, { deck: ['벨', '벨'] });
+    const mine = d.s.buildView(0).players;
+    expect(mine[0].deckList).toEqual([...mine[0].deckList!].sort((a, b) => a - b));
+    expect(mine[0].deckList!.length).toBe(mine[0].deck);
+    expect(mine[1].deckList).toBeUndefined();
+    expect(d.s.buildView(1).players[0].deckList).toBeUndefined();
+  });
 });

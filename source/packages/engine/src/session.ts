@@ -1033,6 +1033,8 @@ export class DuelSession {
         lp: this.lp[seat],
         hand: nonNull(list(LOC.HAND).map(cv(LOC.HAND))),
         deck: this.core.duelQueryCount(this.handle!, team, OcgLocation.DECK),
+        // 자기 덱에 무엇이 남았는지는 본인이 알 수 있는 정보 (순서는 감추려고 정렬한다)
+        ...(seat === viewer ? { deckList: list(LOC.DECK).map((x) => Number(x?.code ?? 0)).filter((c) => c > 0).sort((a, b) => a - b) } : {}),
         extra: extraVisible,
         extraCount: extraAll.length,
         grave: nonNull(list(LOC.GRAVE).map(cv(LOC.GRAVE))),

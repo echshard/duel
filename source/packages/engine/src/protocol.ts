@@ -73,6 +73,8 @@ export interface PlayerView {
   lp: number;
   hand: CardView[];
   deck: number;
+  /** 내 덱에 남은 카드 (코드 순으로 정렬: 순서는 알려 주지 않는다). 내 자리에만 */
+  deckList?: number[];
   extra: CardView[];
   extraCount: number;
   grave: CardView[];

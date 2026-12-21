@@ -434,7 +434,7 @@ export function DuelScreen({
   /** 아래 행동 창: 고른 카드의 행동, 또는 엑스트라 덱에서 소환할 수 있는 몬스터 목록 */
   const [dock, setDock] = useState<{ key: string; actions: MenuAction[]; code: number } | { tray: 'extra'; seat: Seat } | null>(null);
   /** 오른쪽 세로 창: 묘지 / 제외 / 엑스트라 덱 */
-  const [panel, setPanel] = useState<{ seat: Seat; which: 'grave' | 'banished' | 'extra' } | null>(null);
+  const [panel, setPanel] = useState<{ seat: Seat; which: 'grave' | 'banished' | 'extra' | 'deck' } | null>(null);
   const [flashKeys, setFlashKeys] = useState<string[]>([]);
   const chainLinks = useRef<ChainLink[]>([]);
   const curFx = useRef<Fx | null>(null);
@@ -1269,8 +1269,8 @@ export function DuelScreen({
     const left = <div className="side-col">{top ? [ex, fz] : [fz, ex]}</div>;
     const ban = pileBtn(seat, 'banished', '제외', p.banished.length, p.banished.at(-1));
     const gy = pileBtn(seat, 'grave', '묘지', p.grave.length, p.grave.at(-1));
-    const deck = (
-      <div className={`pile pile-deck${p.deck ? '' : ' empty'}`} aria-label={`덱 ${p.deck}장`} key="deck" data-pile={`${seat}:deck`}>
+    const deckInner = (
+      <>
         <span className="pile-slot">{p.deck > 0 ? <span className="deck-stack" /> : <span className="pile-ghost">덱</span>}</span>
         {p.deck > 0 && (
           <span className="pile-tag">
@@ -1278,6 +1278,26 @@ export function DuelScreen({
             <b>{p.deck}</b>
           </span>
         )}
+      </>
+    );
+    // 내 덱은 눌러서 남은 카드를 볼 수 있다 (순서는 모른다)
+    const deck = p.deckList ? (
+      <button
+        type="button"
+        className={`pile pile-deck${p.deck ? '' : ' empty'}${panel?.seat === seat && panel.which === 'deck' ? ' open' : ''}`}
+        aria-label={`덱 ${p.deck}장 · 남은 카드 보기`}
+        key="deck"
+        data-pile={`${seat}:deck`}
+        onClick={(e) => {
+          e.stopPropagation();
+          setPanel(panel?.seat === seat && panel.which === 'deck' ? null : { seat, which: 'deck' });
+        }}
+      >
+        {deckInner}
+      </button>
+    ) : (
+      <div className={`pile pile-deck${p.deck ? '' : ' empty'}`} aria-label={`덱 ${p.deck}장`} key="deck" data-pile={`${seat}:deck`}>
+        {deckInner}
       </div>
     );
     const right = (
@@ -1661,9 +1681,19 @@ export function DuelScreen({
 
       {panel && (
         <SidePanel
-          title={`${panel.seat === me ? '나의' : '상대의'} ${panel.which === 'grave' ? '묘지' : panel.which === 'banished' ? '제외' : '엑스트라 덱'}`}
-          cards={panel.which === 'extra' ? [...P[panel.seat].extra].map((c, i) => ({ c, i })).sort((a, b) => Number(isFaceDown(a.c.pos)) - Number(isFaceDown(b.c.pos))).map((x) => ({ ...x.c, _i: x.i } as CardView)) : P[panel.seat][panel.which]}
-          loc={panel.which === 'grave' ? LOC.GRAVE : panel.which === 'banished' ? LOC.REMOVED : LOC.EXTRA}
+          title={
+            panel.which === 'deck'
+              ? '남은 덱 (순서는 비공개)'
+              : `${panel.seat === me ? '나의' : '상대의'} ${panel.which === 'grave' ? '묘지' : panel.which === 'banished' ? '제외' : '엑스트라 덱'}`
+          }
+          cards={
+            panel.which === 'deck'
+              ? deckCards(P[panel.seat].deckList ?? [])
+              : panel.which === 'extra'
+                ? [...P[panel.seat].extra].map((c, i) => ({ c, i })).sort((a, b) => Number(isFaceDown(a.c.pos)) - Number(isFaceDown(b.c.pos))).map((x) => ({ ...x.c, _i: x.i } as CardView))
+                : P[panel.seat][panel.which]
+          }
+          loc={panel.which === 'grave' ? LOC.GRAVE : panel.which === 'banished' ? LOC.REMOVED : panel.which === 'deck' ? LOC.DECK : LOC.EXTRA}
           seat={panel.seat}
           actionsByKey={actionsByKey}
           selectedKey={dock && 'key' in dock ? dock.key : null}
@@ -1723,6 +1753,19 @@ export function DuelScreen({
       )}
     </div>
   );
+}
+
+/** 덱에 남은 카드: 몬스터 → 마법 → 함정, 같은 종류는 이름순 */
+function deckCards(codes: number[]): CardView[] {
+  const kind = (c: number) => {
+    const t = CARDS_BY_ID.get(c)?.types ?? [];
+    return t.includes('monster') ? 0 : t.includes('spell') ? 1 : 2;
+  };
+  const nameOf = (c: number) => CARDS_BY_ID.get(c)?.name ?? '';
+  // 같은 카드는 한 칸에 ×장수로
+  const counts = new Map<number, number>();
+  for (const c of codes) counts.set(c, (counts.get(c) ?? 0) + 1);
+  return [...counts.keys()].sort((a, b) => kind(a) - kind(b) || nameOf(a).localeCompare(nameOf(b), 'ko')).map((code) => ({ code, pos: POS.FACEUP_ATTACK, _n: counts.get(code) }) as CardView);
 }
 
 /* ───────────── 튜토리얼 안내 ───────────── */
@@ -2625,7 +2668,7 @@ function SidePanel({
     <aside className="side-panel" role="dialog" aria-label={title}>
       <div className="sp-head">
         <b>
-          {title} <small>{cards.length}장</small>
+          {title} <small>{cards.reduce((n, c) => n + ((c as CardView & { _n?: number })._n ?? 1), 0)}장</small>
         </b>
         <button type="button" className="dock-x" onClick={onClose}>
           닫기
@@ -2649,6 +2692,7 @@ function SidePanel({
               <Piece view={{ ...c, pos: c.code ? POS.FACEUP_ATTACK : c.pos }} size="md" />
               <span>
                 {nameOf(c.code)}
+                {(c as CardView & { _n?: number })._n! > 1 && <em className="sp-up">×{(c as CardView & { _n?: number })._n}</em>}
                 {faceUpEx && <em className="sp-up">앞면</em>}
               </span>
             </button>
