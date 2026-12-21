@@ -72,7 +72,7 @@ export async function createLocalDuel(opts: LocalOptions): Promise<DuelControlle
   // 극상: 자기 차례 메인 페이즈 행동은 따로 돌린 일꾼(Web Worker)이 수를 읽어 고른다
   let worker: Worker | null = null;
   let searchId = 0;
-  const askSearch = (seat: Seat): Promise<SearchReply> =>
+  const askSearch = (seat: Seat, kind: 'idle' | 'chain'): Promise<SearchReply> =>
     new Promise((resolve) => {
       worker ??= new Worker(new URL('./searchWorker.ts', import.meta.url), { type: 'module' });
       const id = ++searchId;
@@ -88,6 +88,8 @@ export async function createLocalDuel(opts: LocalOptions): Promise<DuelControlle
       worker.addEventListener('message', onMsg);
       const req: SearchRequest = {
         id,
+        kind,
+        assumeHandTraps: mem.level === 'transcend',
         decks: opts.decks,
         firstSeat: opts.firstSeat,
         seed: session.seed.map(String),
@@ -162,8 +164,15 @@ export async function createLocalDuel(opts: LocalOptions): Promise<DuelControlle
       const q = session.currentPrompt;
       if (!q || q.player !== cpu || session.ended) return;
       const view = session.buildView(cpu);
-      if (mem.level === 'master' && q.kind === 'idle' && view.turnPlayer === cpu && !q.retry) {
-        void askSearch(cpu).then((r) => {
+      const deep = mem.level === 'master' || mem.level === 'transcend';
+      const searchKind =
+        deep && !q.retry && q.kind === 'idle' && view.turnPlayer === cpu
+          ? 'idle'
+          : mem.level === 'transcend' && !q.retry && q.kind === 'chain' && view.turnPlayer !== cpu && q.options.length > 0
+            ? 'chain'
+            : null;
+      if (searchKind) {
+        void askSearch(cpu, searchKind).then((r) => {
           if (disposed || session.currentPrompt?.id !== q.id) return;
           try {
             if (r.answer) {

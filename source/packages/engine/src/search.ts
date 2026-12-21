@@ -22,6 +22,8 @@ export interface SearchOptions {
   maxCandidates?: number;
   /** 이 시각(performance.now 기준)을 넘기면 남은 후보는 건너뛴다 */
   deadline?: number;
+  /** 초월: 상대가 필드 효과와 가정한 패 트랩으로 방해한다고 보고, 패 트랩별로 해 본 점수를 섞는다 */
+  assumeHandTraps?: boolean;
   /** 후보별 점수 기록 (분석용) */
   debug?: (label: string, score: number, chosenByHard: boolean) => void;
 }
@@ -75,12 +77,45 @@ export function cloneSession(ctx: SearchContext, responses: ReplayEntry[]): Duel
   return sim;
 }
 
-/** 복제한 판에서 answer를 둔 뒤 이번 차례 끝까지 이어 두고 점수를 매긴다 */
-function rollout(ctx: SearchContext, responses: ReplayEntry[], seat: Seat, answer: Answer, mem: BotMemory): number {
+/** 가정해 볼 상대의 패 트랩 (공용) */
+export const ASSUMED_HAND_TRAPS = ['스카이블루', '라우트', '플라워캣', '벨'];
+
+interface RolloutOpts {
+  /** 상대 패에 이 카드가 있다고 가정한다 (가상의 카드를 넣는다) */
+  oppHandTrap?: number;
+  /** 상대가 필드·묘지·엑스트라 덱과 가정한 카드로 대응한다 (false면 상대는 아무것도 하지 않는다) */
+  oppActs?: boolean;
+  /** 이 차례가 끝날 때까지 (기본: 지금 차례) */
+}
+
+/** 상대(사람) 자리의 응답: 가려진 진짜 패는 쓰지 않는다 (엿보지 않기). 가정해서 넣은 카드만 패에서 쓸 수 있다 */
+function opponentAnswer(p: Prompt, view: DuelView, ctx: SearchContext, mem: BotMemory, allowed: Set<number>, acts: boolean): Answer {
+  const handOk = (c: { ref: { l: number }; code: number }) => !(c.ref.l & 0x02) || allowed.has(c.code);
+  if (p.kind === 'chain') {
+    if (!acts) return { kind: 'chain', i: null };
+    const options = p.options.filter((o) => handOk(o.card));
+    if (!options.length) return { kind: 'chain', i: null };
+    return botAnswer({ prompt: { ...p, options }, view, cards: ctx.byId, mem });
+  }
+  if (p.kind === 'idle') {
+    const actions = p.actions.filter((a) => handOk(a.card));
+    return botAnswer({ prompt: { ...p, actions }, view, cards: ctx.byId, mem });
+  }
+  return botAnswer({ prompt: p, view, cards: ctx.byId, mem });
+}
+
+/** 복제한 판에서 answer를 둔 뒤 이번 차례 끝까지 이어 두고 seat 입장의 점수를 매긴다 */
+function rollout(ctx: SearchContext, responses: ReplayEntry[], seat: Seat, answer: Answer, mem: BotMemory, ro: RolloutOpts = {}): number {
   const sim = cloneSession(ctx, responses);
   try {
     const p0 = sim.currentPrompt;
     if (!p0 || p0.player !== seat) return -Infinity;
+    const opp = (1 - seat) as Seat;
+    const allowed = new Set<number>();
+    if (ro.oppHandTrap) {
+      sim.addHandCard(opp, ro.oppHandTrap);
+      allowed.add(ro.oppHandTrap);
+    }
     const turn = sim.buildView(seat).turn;
     // 실제로 둘 때처럼 이 행동을 기억에 남긴 뒤 이어 둔다 (다음 선택들이 마지막에 쓴 카드를 보고 고른다)
     const myMem = cloneMem(mem);
@@ -89,7 +124,7 @@ function rollout(ctx: SearchContext, responses: ReplayEntry[], seat: Seat, answe
     const opMem = newBotMemory('hard');
     let last = -1;
     let same = 0;
-    for (let i = 0; i < 700 && !sim.ended; i++) {
+    for (let i = 0; i < 900 && !sim.ended; i++) {
       const p = sim.currentPrompt;
       if (!p) break;
       const v = sim.buildView(p.player);
@@ -97,7 +132,7 @@ function rollout(ctx: SearchContext, responses: ReplayEntry[], seat: Seat, answe
       same = p.id === last ? same + 1 : 0;
       last = p.id;
       if (same > 12) break;
-      const a: Answer = p.player === seat ? botAnswer({ prompt: p, view: v, cards: ctx.byId, mem: myMem }) : p.kind === 'chain' ? { kind: 'chain', i: null } : botAnswer({ prompt: p, view: v, cards: ctx.byId, mem: opMem });
+      const a: Answer = p.player === seat ? botAnswer({ prompt: p, view: v, cards: ctx.byId, mem: myMem }) : opponentAnswer(p, v, ctx, opMem, allowed, !!ro.oppActs);
       sim.respond(p.player, a, p.id);
     }
     return evaluate(sim.buildView(seat), seat, ctx.byId, sim.ended ? sim.duelResult?.winner ?? null : undefined);
@@ -142,23 +177,98 @@ export function searchIdle(ctx: SearchContext, session: DuelSession, seat: Seat,
   const max = opts.maxCandidates ?? 12;
   if (cands.length === 1) return base;
 
-  let best = base;
-  let bestScore = -Infinity;
+  const htCodes = opts.assumeHandTraps ? ASSUMED_HAND_TRAPS.map((n) => ctx.cards.find((c) => c.name === n)?.id).filter((x): x is number => !!x) : [];
+  const timeUp = (k: number) => k > 1 && opts.deadline !== undefined && performance.now() > opts.deadline;
+  // 1단계: 방해가 없을 때 (초월이면 상대 필드 효과는 쓴다)
+  const scored: { a: Answer; s: number; k: number }[] = [];
   for (let k = 0; k < cands.length && k < max; k++) {
-    if (k > 1 && opts.deadline && performance.now() > opts.deadline) break;
+    if (timeUp(k)) break;
     let s: number;
     try {
-      s = rollout(ctx, responses, seat, cands[k], mem);
+      s = rollout(ctx, responses, seat, cands[k], mem, { oppActs: !!opts.assumeHandTraps });
     } catch {
       s = -Infinity;
     }
-    // 어려움 CPU의 선택을 기본으로, 확실히 나을 때만 바꾼다
-    if (k === 0) s += 0.3;
-    if (opts.debug) {
-      const a = cands[k];
-      const act = a.kind === 'idle' && 'i' in a ? p.actions.find((x) => x.i === a.i) : null;
-      opts.debug(act ? `${act.act} ${ctx.byId.get(act.card.code)?.name} ${act.card.desc ?? ''}` : JSON.stringify(a), s, k === 0);
+    if (k === 0) s += 0.3; // 어려움 CPU의 선택을 기본으로, 확실히 나을 때만 바꾼다
+    scored.push({ a: cands[k], s, k });
+  }
+  // 2단계 (초월): 점수가 높은 몇 개만, 상대 패에 패 트랩이 하나 있다고 가정하고 다시 해 본다
+  if (htCodes.length) {
+    const top = [...scored].sort((x, y) => y.s - x.s).slice(0, 3);
+    if (!top.some((t) => t.k === 0) && scored[0]) top.push(scored[0]);
+    for (const t of top) {
+      let sum = 0;
+      let n = 0;
+      for (const code of htCodes) {
+        if (opts.deadline !== undefined && performance.now() > opts.deadline) break;
+        try {
+          sum += rollout(ctx, responses, seat, t.a, mem, { oppActs: true, oppHandTrap: code });
+          n++;
+        } catch {
+          /* 이 가정은 건너뛴다 */
+        }
+      }
+      // 방해 없음 40% + 패 트랩 가정 60% (가정별로 똑같이)
+      if (n) t.s = 0.4 * t.s + 0.6 * (sum / n);
     }
+    for (const sc of scored) if (!top.includes(sc)) sc.s = -Infinity;
+  }
+  let best = base;
+  let bestScore = -Infinity;
+  for (const sc of scored) {
+    if (opts.debug) {
+      const a = sc.a;
+      const act = a.kind === 'idle' && 'i' in a ? p.actions.find((x) => x.i === a.i) : null;
+      opts.debug(act ? `${act.act} ${ctx.byId.get(act.card.code)?.name} ${act.card.desc ?? ''}` : JSON.stringify(a), sc.s, sc.k === 0);
+    }
+    if (sc.s > bestScore) {
+      bestScore = sc.s;
+      best = sc.a;
+    }
+  }
+  return best;
+}
+
+/**
+ * 초월: 상대 차례에 체인할 수 있을 때, 체인하지 않기와 각 방해를 하나씩 해 보고
+ * 상대 차례가 끝났을 때 내 입장에서 판이 가장 좋은 쪽을 고른다 (= 상대가 가장 아파하는 때에 방해를 쓴다).
+ * 상대는 필드·묘지·엑스트라 덱으로만 이어 둔다고 본다 (가려진 패는 쓰지 않는다).
+ */
+export function searchChain(ctx: SearchContext, session: DuelSession, seat: Seat, mem: BotMemory, opts: SearchOptions = {}): Answer {
+  const p = session.currentPrompt;
+  const view = session.buildView(seat);
+  const base = botAnswer({ prompt: p!, view, cards: ctx.byId, mem: cloneMem(mem) });
+  if (!p || p.kind !== 'chain' || p.player !== seat || !p.options.length) return base;
+  const cands: Answer[] = [base];
+  const seen = new Set([base.kind === 'chain' ? String(base.i) : 'x']);
+  const key = (o: { card: { code: number; desc?: string; ref: { l: number } } }) => `${o.card.code}:${o.card.desc ?? ''}:${o.card.ref.l}`;
+  const seenKey = new Set<string>();
+  if (base.kind === 'chain' && base.i != null) {
+    const o = p.options.find((x) => x.i === base.i);
+    if (o) seenKey.add(key(o));
+  }
+  if (!seen.has('null') && !p.forced) {
+    cands.push({ kind: 'chain', i: null });
+    seen.add('null');
+  }
+  for (const o of p.options) {
+    if (seenKey.has(key(o))) continue;
+    seenKey.add(key(o));
+    cands.push({ kind: 'chain', i: o.i });
+  }
+  if (cands.length === 1) return base;
+  let best = base;
+  let bestScore = -Infinity;
+  for (let k = 0; k < cands.length && k < (opts.maxCandidates ?? 8); k++) {
+    if (k > 1 && opts.deadline !== undefined && performance.now() > opts.deadline) break;
+    let s: number;
+    try {
+      s = rollout(ctx, session.responses, seat, cands[k], mem, { oppActs: true });
+    } catch {
+      s = -Infinity;
+    }
+    if (k === 0) s += 0.3;
+    if (opts.debug) opts.debug(JSON.stringify(cands[k]), s, k === 0);
     if (s > bestScore) {
       bestScore = s;
       best = cands[k];

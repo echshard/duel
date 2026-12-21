@@ -3,6 +3,10 @@ import type { Answer } from '@core-duel/engine/protocol';
 
 export interface SearchRequest {
   id: number;
+  /** idle: 자기 차례 행동, chain: 상대 차례 방해 */
+  kind: 'idle' | 'chain';
+  /** 초월: 상대 패 트랩 가정 */
+  assumeHandTraps: boolean;
   decks: [DeckList, DeckList];
   firstSeat: Seat;
   seed: string[];

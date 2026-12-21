@@ -1,5 +1,5 @@
 // 극상 CPU의 수 읽기를 화면과 따로 돌린다 (복제한 게임을 여러 번 끝까지 두어 보느라 무겁다)
-import { cloneSession, loadCore, searchIdle, type OcgCoreSync, type SearchContext } from '@core-duel/engine';
+import { cloneSession, loadCore, searchChain, searchIdle, type OcgCoreSync, type SearchContext } from '@core-duel/engine';
 import wasmUrl from 'ocgcore-wasm/lib/ocgcore.sync.wasm?url';
 import { CARDS, CARDS_BY_ID } from '../data';
 import type { SearchRequest, SearchReply } from './searchTypes';
@@ -32,7 +32,8 @@ self.onmessage = async (ev: MessageEvent<SearchRequest>) => {
     const sim = cloneSession(ctx, q.responses);
     try {
       const mem = { ...q.mem, used: new Map(q.mem.used) };
-      const answer = searchIdle(ctx, sim, q.seat, mem, { maxCandidates: 12, deadline: performance.now() + 6000 });
+      const deadline = performance.now() + 6000;
+      const answer = q.kind === 'chain' ? searchChain(ctx, sim, q.seat, mem, { deadline }) : searchIdle(ctx, sim, q.seat, mem, { maxCandidates: 12, deadline, assumeHandTraps: q.assumeHandTraps });
       reply = { id: q.id, answer };
     } finally {
       sim.destroy();

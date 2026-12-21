@@ -11,7 +11,7 @@ const when = (t: number) => {
   const d = new Date(t);
   return `${d.getMonth() + 1}.${d.getDate()} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
 };
-const LEVEL: Record<string, string> = { easy: '쉬움', normal: '보통', hard: '어려움', expert: '최상', master: '극상' };
+const LEVEL: Record<string, string> = { easy: '쉬움', normal: '보통', hard: '어려움', expert: '최상', master: '극상', transcend: '초월' };
 
 /** 기록: 온라인 전적(로그인했을 때)과 이 기기의 리플레이 */
 export function Records({ onBack, onWatch }: { onBack: () => void; onWatch: (r: ReplayRecord) => void }) {

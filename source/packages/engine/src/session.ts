@@ -273,6 +273,12 @@ export class DuelSession {
   }
 
   private cbRef: CallbackRef | null = null;
+  /** @internal 수 읽기용: 진행 중인 게임의 패에 카드를 한 장 넣는다 (가상의 패 트랩 가정) */
+  addHandCard(seat: Seat, code: number): void {
+    if (!this.handle) return;
+    const t = this.teamOf(seat);
+    this.core.duelNewCard(this.handle, { team: t, duelist: 0, code, controller: t, location: OcgLocation.HAND, sequence: 0, position: OcgPosition.FACEDOWN_DEFENSE });
+  }
   /** @internal */
   onScriptError(text: string) {
     this.opts.onScriptError?.(text);
