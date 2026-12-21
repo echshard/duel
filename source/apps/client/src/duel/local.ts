@@ -31,7 +31,7 @@ export interface LocalOptions {
   hide: boolean;
   /** CPU가 맡는 자리 (없으면 둘 다 사람) */
   cpu?: Seat;
-  cpuLevel?: 'easy' | 'normal' | 'hard';
+  cpuLevel?: 'easy' | 'normal' | 'hard' | 'expert';
   /** 리플레이 재생용 (내부) */
   setup?: [import('@core-duel/engine').SeatSetup, import('@core-duel/engine').SeatSetup];
   replay?: import('@core-duel/engine').ReplayEntry[];

@@ -3,7 +3,8 @@
 import type { Card } from '@core-duel/shared';
 import { LOC, POS, type Answer, type CardRef, type CardView, type DuelView, type Prompt, type PromptCard, type Seat } from './protocol';
 
-export type BotLevel = 'easy' | 'normal' | 'hard';
+/** expert(최상)는 어려움과 같은 판단에, 패 트랩을 꽉 채운 덱을 쓴다 */
+export type BotLevel = 'easy' | 'normal' | 'hard' | 'expert';
 
 export interface BotMemory {
   /** 쉬움: 콤보·방해 없이 / 보통: 콤보는 하지만 패 트랩은 안 씀 / 어려움: 전부 */
@@ -139,7 +140,7 @@ export function botAnswer({ prompt: p, view, cards, mem }: BotInput): Answer {
   mem.lastPromptId = p.id;
   // 같은 선택지에서 계속 거절되면 가장 소극적으로 빠져나간다
   if (mem.attempt >= 3) return passive(p, mem.attempt);
-  const level = mem.level ?? 'hard';
+  const level = mem.level === 'expert' ? 'hard' : mem.level ?? 'hard';
 
   const name = (code: number) => cards.get(code)?.name ?? '';
   const cardOf = (code: number) => cards.get(code);

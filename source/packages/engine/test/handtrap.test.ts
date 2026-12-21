@@ -125,5 +125,12 @@ describe('금제 (2026년 12월)', () => {
       expect(v.issues, def.name).toEqual([]);
       expect(d.main.length, def.name).toBe(30);
     }
+    // 최상 난이도 덱도 금제를 지킨다 (장수는 20~40)
+    const { CPU_DECKS_EXPERT } = await import('@core-duel/shared');
+    for (const def of CPU_DECKS_EXPERT) {
+      const d = cpuDeckIds(def, (n) => byName.get(n));
+      const v = validateDeck({ id: 'c', name: def.name, ...d, updatedAt: 0 } as any, byId as any, banlist);
+      expect(v.issues, def.name).toEqual([]);
+    }
   });
 });

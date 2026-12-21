@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { validateDeck } from '@core-duel/shared';
-import { BANLIST, CARDS_BY_ID, CPU_DECK_LIST } from '../data';
+import { BANLIST, CARDS_BY_ID, CPU_DECK_LIST, CPU_DECK_LIST_EXPERT } from '../data';
 import type { AppState } from '../store';
 
 export interface LocalStart {
@@ -10,7 +10,7 @@ export interface LocalStart {
   hide: boolean;
   /** CPU 대전: CPU가 맡는 자리 */
   cpu?: 0 | 1;
-  cpuLevel?: 'easy' | 'normal' | 'hard';
+  cpuLevel?: 'easy' | 'normal' | 'hard' | 'expert';
 }
 
 /** 한 화면에서 둘이 번갈아 하는 대전 준비 */
@@ -101,7 +101,7 @@ export function CpuSetup({ state, onStart, busy, myName }: { state: AppState; on
   const valid = state.decks.filter((d) => validateDeck(d, CARDS_BY_ID, BANLIST).ok);
   const [mine, setMine] = useState(valid.find((d) => d.id === state.selectedDeckId)?.id ?? valid[0]?.id ?? '');
   const [cpuDeck, setCpuDeck] = useState(() => localStorage.getItem('core-duel.cpuDeck') ?? 'cpu:확격보');
-  const [level, setLevel] = useState<'easy' | 'normal' | 'hard'>(() => (localStorage.getItem('core-duel.cpuLevel') as 'easy' | 'normal' | 'hard') ?? 'normal');
+  const [level, setLevel] = useState<'easy' | 'normal' | 'hard' | 'expert'>(() => (localStorage.getItem('core-duel.cpuLevel') as 'easy' | 'normal' | 'hard' | 'expert') ?? 'normal');
   const [who, setWho] = useState<'random' | 'me' | 'cpu'>('random');
   const builtin = CPU_DECK_LIST.find((d) => `cpu:${d.theme}` === cpuDeck);
 
@@ -144,7 +144,7 @@ export function CpuSetup({ state, onStart, busy, myName }: { state: AppState; on
           </select>
         </label>
       </div>
-      {builtin && <p className="cpu-blurb">{builtin.blurb}</p>}
+      {builtin && <p className="cpu-blurb">{level === 'expert' ? CPU_DECK_LIST_EXPERT.find((d) => d.theme === builtin.theme)?.blurb : builtin.blurb}</p>}
       <fieldset>
         <legend>난이도</legend>
         {(
@@ -152,6 +152,7 @@ export function CpuSetup({ state, onStart, busy, myName }: { state: AppState; on
             ['easy', '쉬움', '정해 둔 콤보 없이 두고, 방해하지 않습니다'],
             ['normal', '보통', '콤보로 전개하고 무효로 막지만, 패 트랩은 쓰지 않습니다'],
             ['hard', '어려움', '전개와 방해를 모두 하고, 패 트랩까지 씁니다'],
+            ['expert', '최상', '어려움과 같게 두되, 패 트랩을 꽉 채운 덱을 씁니다 (Claude 덱일 때)'],
           ] as const
         ).map(([v, l, d]) => (
           <label key={v} className="radio" title={d}>
@@ -181,7 +182,9 @@ export function CpuSetup({ state, onStart, busy, myName }: { state: AppState; on
         disabled={busy || !mine}
         onClick={() => {
           const a = state.decks.find((d) => d.id === mine)!;
-          const b = builtin ?? state.decks.find((d) => d.id === cpuDeck) ?? CPU_DECK_LIST[0];
+          // 최상: Claude 덱이면 패 트랩을 꽉 채운 빌드로
+          const strong = builtin && level === 'expert' ? CPU_DECK_LIST_EXPERT.find((d) => d.theme === builtin.theme) : undefined;
+          const b = strong ?? builtin ?? state.decks.find((d) => d.id === cpuDeck) ?? CPU_DECK_LIST[0];
           try {
             localStorage.setItem('core-duel.cpuDeck', cpuDeck);
             localStorage.setItem('core-duel.cpuLevel', level);

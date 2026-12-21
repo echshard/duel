@@ -1,6 +1,6 @@
 import cardsJson from '@core-duel/cards/cards.json';
 import banlistJson from '../../../config/banlist.json';
-import { type Banlist, type Card, CPU_DECKS, compareCards, copyLimit, cpuDeckIds, isExtraDeckCard } from '@core-duel/shared';
+import { type Banlist, type Card, CPU_DECKS, CPU_DECKS_EXPERT, compareCards, copyLimit, cpuDeckIds, isExtraDeckCard } from '@core-duel/shared';
 
 export const CARDS: Card[] = (cardsJson as Card[]).slice().sort(compareCards('kind'));
 export const CARDS_BY_ID: ReadonlyMap<number, Card> = new Map(CARDS.map((c) => [c.id, c]));
@@ -23,5 +23,7 @@ export function sampleDeck(): { main: number[]; extra: number[] } {
 
 /** CPU 덱 (테마별). 정의는 @core-duel/shared 의 CPU_DECKS */
 export const CPU_DECK_LIST = CPU_DECKS.map((def) => ({ ...def, ...cpuDeckIds(def, (n) => CARDS.find((c) => c.name === n)?.id) }));
+/** 최상 난이도에서 쓰는 패 트랩 덱 */
+export const CPU_DECK_LIST_EXPERT = CPU_DECKS_EXPERT.map((def) => ({ ...def, ...cpuDeckIds(def, (n) => CARDS.find((c) => c.name === n)?.id) }));
 /** 예전 이름: 기본 CPU 덱(확격보) */
 export const CPU_DECK = CPU_DECK_LIST[0];
