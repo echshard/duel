@@ -1,5 +1,6 @@
 // 한 화면 2인 대전: 듀얼 엔진(WASM)을 브라우저에서 직접 돌린다
-import { DuelSession, botAnswer, loadCore, newBotMemory, type ChainMode, type DeckList, type OcgCoreSync, type Seat } from '@core-duel/engine';
+import { DuelSession, botAnswer, loadCore, newBotMemory, noteIdle, type BotLevel, type ChainMode, type DeckList, type OcgCoreSync, type Seat } from '@core-duel/engine';
+import type { SearchReply, SearchRequest } from './searchTypes';
 import type { Answer } from '@core-duel/engine/protocol';
 import wasmUrl from 'ocgcore-wasm/lib/ocgcore.sync.wasm?url';
 import { CARDS, CARDS_BY_ID } from '../data';
@@ -31,7 +32,7 @@ export interface LocalOptions {
   hide: boolean;
   /** CPU가 맡는 자리 (없으면 둘 다 사람) */
   cpu?: Seat;
-  cpuLevel?: 'easy' | 'normal' | 'hard' | 'expert';
+  cpuLevel?: BotLevel;
   /** 리플레이 재생용 (내부) */
   setup?: [import('@core-duel/engine').SeatSetup, import('@core-duel/engine').SeatSetup];
   replay?: import('@core-duel/engine').ReplayEntry[];
@@ -45,13 +46,14 @@ export const scriptReader = (name: string) => scripts.get(name.split('/').pop()!
 
 export async function createLocalDuel(opts: LocalOptions): Promise<DuelController> {
   const core = await getCore();
+  const setup = opts.setup ?? debugSetup();
   const session = new DuelSession({
     core,
     cards: CARDS,
     readScript: (name) => scripts.get(name.split('/').pop()!) ?? null,
     decks: opts.decks,
     // 개발용: localStorage 'core-duel.debugSetup'에 시작 필드(SeatSetup 2개)를 넣으면 그 상태로 시작
-    setup: opts.setup ?? debugSetup(),
+    setup,
     replay: opts.replay,
     firstSeat: opts.firstSeat,
     names: opts.names,
@@ -67,6 +69,35 @@ export async function createLocalDuel(opts: LocalOptions): Promise<DuelControlle
   const mem = newBotMemory(opts.cpuLevel ?? 'normal');
   let botTimer = 0;
   let disposed = false;
+  // 극상: 자기 차례 메인 페이즈 행동은 따로 돌린 일꾼(Web Worker)이 수를 읽어 고른다
+  let worker: Worker | null = null;
+  let searchId = 0;
+  const askSearch = (seat: Seat): Promise<SearchReply> =>
+    new Promise((resolve) => {
+      worker ??= new Worker(new URL('./searchWorker.ts', import.meta.url), { type: 'module' });
+      const id = ++searchId;
+      const done = (r: SearchReply) => {
+        worker?.removeEventListener('message', onMsg);
+        window.clearTimeout(timer);
+        resolve(r);
+      };
+      const onMsg = (e: MessageEvent<SearchReply>) => {
+        if (e.data.id === id) done(e.data);
+      };
+      const timer = window.setTimeout(() => done({ id, error: 'timeout' }), 15000);
+      worker.addEventListener('message', onMsg);
+      const req: SearchRequest = {
+        id,
+        decks: opts.decks,
+        firstSeat: opts.firstSeat,
+        seed: session.seed.map(String),
+        setup,
+        responses: session.responses.slice(),
+        seat,
+        mem: { ...mem, used: [...mem.used] },
+      };
+      worker.postMessage(req);
+    });
 
   const listeners = new Set<() => void>();
   let seat: Seat = cpu !== undefined ? human : session.currentPrompt?.player ?? opts.firstSeat;
@@ -130,8 +161,25 @@ export async function createLocalDuel(opts: LocalOptions): Promise<DuelControlle
       if (disposed) return;
       const q = session.currentPrompt;
       if (!q || q.player !== cpu || session.ended) return;
+      const view = session.buildView(cpu);
+      if (mem.level === 'master' && q.kind === 'idle' && view.turnPlayer === cpu && !q.retry) {
+        void askSearch(cpu).then((r) => {
+          if (disposed || session.currentPrompt?.id !== q.id) return;
+          try {
+            if (r.answer) {
+              noteIdle(mem, q, view, r.answer);
+              if (session.respond(cpu, r.answer, q.id)) session.respond(cpu, botAnswer({ prompt: session.currentPrompt!, view: session.buildView(cpu), cards: CARDS_BY_ID, mem }), session.currentPrompt!.id);
+            } else session.respond(cpu, botAnswer({ prompt: q, view, cards: CARDS_BY_ID, mem }), q.id);
+          } catch (e) {
+            console.error('[cpu]', e);
+            session.surrender(cpu);
+          }
+          afterChange();
+        });
+        return;
+      }
       try {
-        const ans = botAnswer({ prompt: q, view: session.buildView(cpu), cards: CARDS_BY_ID, mem });
+        const ans = botAnswer({ prompt: q, view, cards: CARDS_BY_ID, mem });
         session.respond(cpu, ans, q.id);
       } catch (e) {
         console.error('[cpu]', e);
@@ -168,6 +216,7 @@ export async function createLocalDuel(opts: LocalOptions): Promise<DuelControlle
     dispose() {
       disposed = true;
       window.clearTimeout(botTimer);
+      worker?.terminate();
       session.destroy();
       listeners.clear();
     },

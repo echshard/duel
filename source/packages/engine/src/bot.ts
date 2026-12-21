@@ -4,7 +4,7 @@ import type { Card } from '@core-duel/shared';
 import { LOC, POS, type Answer, type CardRef, type CardView, type DuelView, type Prompt, type PromptCard, type Seat } from './protocol';
 
 /** expert(최상)는 어려움과 같은 판단에, 패 트랩을 꽉 채운 덱을 쓴다 */
-export type BotLevel = 'easy' | 'normal' | 'hard' | 'expert';
+export type BotLevel = 'easy' | 'normal' | 'hard' | 'expert' | 'master';
 
 export interface BotMemory {
   /** 쉬움: 콤보·방해 없이 / 보통: 콤보는 하지만 패 트랩은 안 씀 / 어려움: 전부 */
@@ -131,6 +131,24 @@ export interface BotInput {
   mem: BotMemory;
 }
 
+/** 다른 곳(극상 탐색)에서 고른 메인 페이즈 행동을 기억에 남긴다 (botAnswer가 직접 골랐을 때와 같게) */
+export function noteIdle(mem: BotMemory, p: Prompt, view: DuelView, a: Answer) {
+  if (view.turn !== mem.turn) {
+    mem.turn = view.turn;
+    mem.used.clear();
+  }
+  mem.attempt = p.id === mem.lastPromptId || p.retry ? mem.attempt + 1 : 0;
+  mem.lastPromptId = p.id;
+  if (p.kind !== 'idle' || a.kind !== 'idle' || !('i' in a)) return;
+  const ai = a.i;
+  const act = p.actions.find((x) => x.i === ai);
+  if (!act) return;
+  const key = `${act.card.code}:${act.act}:${act.card.desc ?? ''}`;
+  mem.used.set(key, (mem.used.get(key) ?? 0) + 1);
+  mem.lastCode = act.card.code;
+  mem.lastAct = act.act;
+}
+
 export function botAnswer({ prompt: p, view, cards, mem }: BotInput): Answer {
   const me = p.player;
   const opp = (1 - me) as Seat;
@@ -142,7 +160,7 @@ export function botAnswer({ prompt: p, view, cards, mem }: BotInput): Answer {
   mem.lastPromptId = p.id;
   // 같은 선택지에서 계속 거절되면 가장 소극적으로 빠져나간다
   if (mem.attempt >= 3) return passive(p, mem.attempt);
-  const level = mem.level === 'expert' ? 'hard' : mem.level ?? 'hard';
+  const level = mem.level === 'expert' || mem.level === 'master' ? 'hard' : mem.level ?? 'hard';
 
   const name = (code: number) => cards.get(code)?.name ?? '';
   const cardOf = (code: number) => cards.get(code);

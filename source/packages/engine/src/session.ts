@@ -145,6 +145,18 @@ interface PendingSelect {
   map: (a: Answer) => OcgResponse | string;
 }
 
+type CallbackRef = { s: DuelSession | null; cards: Map<number, ReturnType<typeof toEngineCard>> | null };
+function engineCallbacks(ref: CallbackRef) {
+  return {
+    cardReader: (code: number) => ref.cards?.get(code) ?? null,
+    scriptReader: (name: string) => ref.s?.readScript(name) ?? null,
+    errorHandler: (_type: unknown, text: string) => {
+      ref.s?.errors.push(text);
+      ref.s?.onScriptError(text);
+    },
+  };
+}
+
 export class DuelSession {
   readonly firstSeat: Seat;
   private core: OcgCoreSync;
@@ -152,7 +164,8 @@ export class DuelSession {
   private names: Map<number, string>;
   private labels: Map<number, string[]>;
   private cardsById: Map<number, Card>;
-  private readScript: (name: string) => string | null;
+  /** @internal */
+  readScript: (name: string) => string | null;
   private opts: SessionOptions;
   private logs: [LogEntry[], LogEntry[]] = [[], []];
   private events: [DuelEvent[], DuelEvent[]] = [[], []];
@@ -203,6 +216,8 @@ export class DuelSession {
   // ───────── 시작 ─────────
   start(): void {
     const engineCards = new Map(this.opts.cards.map((c) => [c.id, toEngineCard(c)]));
+    const ref: CallbackRef = { s: this, cards: engineCards };
+    this.cbRef = ref;
     const setup = this.opts.setup;
     const teamOpt = (seat: Seat) => ({ startingLP: setup?.[seat].lp ?? this.lp[seat], startingDrawCount: setup ? 0 : 5, drawCountPerTurn: 1 });
     if (setup) for (const s of [0, 1] as Seat[]) if (setup[s].lp) this.lp[s] = setup[s].lp!;
@@ -211,12 +226,9 @@ export class DuelSession {
       seed: this.seed,
       team1: teamOpt(this.seatOf(0)),
       team2: teamOpt(this.seatOf(1)),
-      cardReader: (code) => engineCards.get(code) ?? null,
-      scriptReader: (name) => this.readScript(name),
-      errorHandler: (_type, text) => {
-        this.errors.push(text);
-        this.opts.onScriptError?.(text);
-      },
+      // ocgcore-wasm은 이 콜백들을 듀얼을 없앤 뒤에도 놓지 않는다 → destroy()에서 ref를 비워 세션이 메모리에 남지 않게 한다
+      // (콜백은 이 함수 밖에서 만들어야 이 함수의 다른 변수·this를 붙잡지 않는다)
+      ...engineCallbacks(ref),
     });
     if (!handle) throw new Error('듀얼을 만들지 못했습니다');
     this.handle = handle;
@@ -260,9 +272,18 @@ export class DuelSession {
     }
   }
 
+  private cbRef: CallbackRef | null = null;
+  /** @internal */
+  onScriptError(text: string) {
+    this.opts.onScriptError?.(text);
+  }
   destroy(): void {
     if (this.handle) this.core.destroyDuel(this.handle);
     this.handle = null;
+    if (this.cbRef) {
+      this.cbRef.s = null;
+      this.cbRef.cards = null;
+    }
   }
 
   get ended(): boolean {
