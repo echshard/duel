@@ -87,7 +87,40 @@ interface RolloutOpts {
   oppHandTrap?: number;
   /** 상대가 필드·묘지·엑스트라 덱과 가정한 카드로 대응한다 (false면 상대는 아무것도 하지 않는다) */
   oppActs?: boolean;
-  /** 이 차례가 끝날 때까지 (기본: 지금 차례) */
+  /** 상대 패를 이 카드들로 가정한다 (덱 리스트에서 아직 안 보인 카드를 뽑아 넣는다). 가려진 진짜 패는 쓰지 않는다 */
+  oppHand?: number[];
+}
+
+/** 간단한 난수 (같은 결정 안에서는 모든 후보에 같은 가정을 쓰려고 씨앗을 고정한다) */
+function rng(seed: number) {
+  let x = seed >>> 0 || 1;
+  return () => {
+    x ^= x << 13;
+    x ^= x >>> 17;
+    x ^= x << 5;
+    return (x >>> 0) / 4294967296;
+  };
+}
+
+/**
+ * 상대 패 가정: 상대 메인 덱 리스트에서, 필드·묘지·제외·공개된 패로 이미 보인 카드를 빼고
+ * 남은 카드 중에서 상대 패 장수만큼 뽑는다. (진짜 패를 보는 게 아니라 덱 리스트로 짐작한다)
+ */
+export function sampleOppHand(ctx: SearchContext, view: DuelView, opp: Seat, seed: number): number[] {
+  const pool = [...ctx.decks[opp].main];
+  const take = (code: number) => {
+    const i = pool.indexOf(code);
+    if (i >= 0) pool.splice(i, 1);
+  };
+  const o = view.players[opp];
+  for (const c of [...o.mzone, ...o.szone, ...o.grave, ...o.banished]) if (c && c.code) take(c.code);
+  const known = o.hand.filter((c) => c.code).map((c) => c.code);
+  for (const k of known) take(k);
+  const unknown = o.hand.length - known.length;
+  const r = rng(seed);
+  const out = [...known];
+  for (let i = 0; i < unknown && pool.length; i++) out.push(pool.splice(Math.floor(r() * pool.length), 1)[0]);
+  return out;
 }
 
 /** 상대(사람) 자리의 응답: 가려진 진짜 패는 쓰지 않는다 (엿보지 않기). 가정해서 넣은 카드만 패에서 쓸 수 있다 */
@@ -117,6 +150,10 @@ function rollout(ctx: SearchContext, responses: ReplayEntry[], seat: Seat, answe
     if (ro.oppHandTrap) {
       sim.addHandCard(opp, ro.oppHandTrap);
       allowed.add(ro.oppHandTrap);
+    }
+    for (const code of ro.oppHand ?? []) {
+      sim.addHandCard(opp, code);
+      allowed.add(code);
     }
     const turn = sim.buildView(seat).turn;
     // 실제로 둘 때처럼 이 행동을 기억에 남긴 뒤 이어 둔다 (다음 선택들이 마지막에 쓴 카드를 보고 고른다)
@@ -259,13 +296,16 @@ export function searchChain(ctx: SearchContext, session: DuelSession, seat: Seat
     cands.push({ kind: 'chain', i: o.i });
   }
   if (cands.length === 1) return base;
+  // 상대 패를 덱 리스트로 두 번 가정해 보고 평균을 낸다 (모든 후보에 같은 가정)
+  const opp = (1 - seat) as Seat;
+  const hands = [sampleOppHand(ctx, view, opp, p.id * 7919 + 1), sampleOppHand(ctx, view, opp, p.id * 104729 + 3)];
   let best = base;
   let bestScore = -Infinity;
   for (let k = 0; k < cands.length && k < (opts.maxCandidates ?? 8); k++) {
     if (k > 1 && opts.deadline !== undefined && performance.now() > opts.deadline) break;
-    let s: number;
+    let s = 0;
     try {
-      s = rollout(ctx, session.responses, seat, cands[k], mem, { oppActs: true });
+      for (const oppHand of hands) s += rollout(ctx, session.responses, seat, cands[k], mem, { oppActs: true, oppHand }) / hands.length;
     } catch {
       s = -Infinity;
     }
