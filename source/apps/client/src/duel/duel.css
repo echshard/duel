@@ -1599,3 +1599,33 @@ button.pile:hover .pile-slot { transform: translateY(-2px); }
 @media (max-width: 700px) and (orientation: landscape), (max-height: 500px) {
   .tut-guide { top: 6px; width: min(520px, 60vw); }
 }
+
+/* ───────── 세로 휴대폰: 한 화면에 다 담기 ─────────
+   위에서부터 [상대 패 40px] [필드] [내 LP·페이즈 줄 + 내 패]. 필드 칸 크기는 화면 폭과
+   (브라우저 주소창을 뺀) 실제 높이 중 빠듯한 쪽에 맞춰, 패가 화면 밖으로 잘리지 않게 한다. */
+@media (max-width: 760px) and (orientation: portrait) {
+  .duel {
+    --hw: clamp(44px, min(19vw, 10dvh), 84px);
+    --hh: calc(var(--hw) * 1.46);
+    --cw: clamp(20px, min(calc((100vw - 8px) / 12.3), calc((100dvh - var(--hh) - 114px) / 12.2)), 58px);
+  }
+  .arena { grid-template-rows: 40px minmax(0, 1fr) calc(var(--hh) + 68px); }
+  .board-wrap { align-self: center; }
+  /* 상대 패: 위쪽에 반쯤 걸쳐 작게 */
+  .opp-hand { margin-top: 0; align-items: flex-start; }
+  .opp-slot .pc { --w: calc(var(--hw) * 0.5); }
+  .opp-hand { transform: translateY(calc(var(--hw) * -0.42)); }
+  /* 내 패: 아래 줄 안에 다 들어오게 (부채꼴은 얕게) */
+  .my-hand { margin-bottom: 0; align-self: end; padding-bottom: 4px; }
+  .hand-slot { transform: rotate(calc(var(--i) * 1.1deg)) translateY(calc(var(--i) * var(--i) * 0.6px)); }
+  .hand-slot:hover, .hand-slot:focus-within { transform: translateY(calc(var(--hw) * -0.3)) scale(1.1); }
+  .plate-me, .phase-dock { bottom: calc(var(--hh) + 8px); }
+  .phase-btn { transform: scale(0.62); }
+  .prompt-bar, .dock, .dock-extra { bottom: calc(var(--hh) + 54px); }
+  /* 더미 이름은 빼고 숫자만 (칸 밖으로 삐져나오지 않게) */
+  .pile-tag .pt-l { display: none; }
+  .pile-tag { padding: 1px 6px 2px; }
+  .pile-up { font-size: 9px; }
+  /* 체인 확인 버튼: 필드를 가리지 않게 내 LP와 페이즈 버튼 사이로 */
+  .phase-dock .chain-mode { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(var(--hh) + 20px); z-index: 7; }
+}

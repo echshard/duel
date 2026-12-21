@@ -1238,7 +1238,7 @@ export function DuelScreen({
         </span>
         {count > 0 && (
           <span className="pile-tag">
-            {label}
+            <span className="pt-l">{label}</span>
             <b>{count}</b>
           </span>
         )}
@@ -1274,7 +1274,8 @@ export function DuelScreen({
         <span className="pile-slot">{p.deck > 0 ? <span className="deck-stack" /> : <span className="pile-ghost">덱</span>}</span>
         {p.deck > 0 && (
           <span className="pile-tag">
-            덱<b>{p.deck}</b>
+            <span className="pt-l">덱</span>
+            <b>{p.deck}</b>
           </span>
         )}
       </div>
