@@ -10,14 +10,15 @@ function s.initial_effect(c)
 	cp:SetDescription(aux.Stringid(id,0))
 	cp:SetCountLimit(1,{id,0},EFFECT_COUNT_CODE_OATH)
 	c:RegisterEffect(cp)
-	--융합 소환 및 위 방법으로만 특수 소환
+	local e4
+	--융합 소환 및 위 방법으로만 특수 소환 (④ 자기 효과는 예외)
 	local sc=Effect.CreateEffect(c)
 	sc:SetType(EFFECT_TYPE_SINGLE)
 	sc:SetProperty(EFFECT_FLAG_CANNOT_DISABLE+EFFECT_FLAG_UNCOPYABLE)
 	sc:SetCode(EFFECT_SPSUMMON_CONDITION)
 	sc:SetLabelObject(cp)
 	sc:SetValue(function(e,se,sp,st)
-		return (st&SUMMON_TYPE_FUSION)==SUMMON_TYPE_FUSION or se==e:GetLabelObject()
+		return (st&SUMMON_TYPE_FUSION)==SUMMON_TYPE_FUSION or se==e:GetLabelObject() or (e4 and se==e4)
 	end)
 	c:RegisterEffect(sc)
 	--① 이 카드를 포함해 레벨 합계 12 이상 릴리스: 패에서 스카이블루 • BC 의식 소환
@@ -67,6 +68,15 @@ function s.initial_effect(c)
 			and (te:GetActivateLocation()&LOCATION_ONFIELD)~=0
 	end)
 	c:RegisterEffect(h)
+	--④ 장착 중: 이 카드를 특수 소환하고 상대 필드의 카드 1장을 골라 파괴 (대상 지정 X)
+	e4=Orika.AddEquippedSummon(c,aux.Stringid(id,3),CATEGORY_DESTROY,{id,3},function(ef,tp,hc)
+		local g=Duel.GetFieldGroup(tp,0,LOCATION_ONFIELD)
+		if #g==0 then return end
+		Duel.Hint(HINT_SELECTMSG,tp,HINTMSG_DESTROY)
+		local dg=g:Select(tp,1,1,nil)
+		Duel.HintSelection(dg)
+		Duel.Destroy(dg,REASON_EFFECT)
+	end)
 end
 function s.ffilter(c,fc,sumtype,tp,sub,mg,sg)
 	return c:IsSetCard(SET_CORE,fc,sumtype,tp) and (not sg or not sg:IsExists(s.samename,1,c,c:GetCode(fc,sumtype,tp),fc,sumtype,tp))
@@ -81,16 +91,33 @@ end
 -- ① 릴리스 후보: 레벨이 있는 패/필드 몬스터 (BC 본인은 제외하지 않고, 남는 BC가 있는지 따로 확인)
 function s.relfilter(c) return c:IsMonster() and c:HasLevel() and (c:IsLocation(LOCATION_HAND) or c:IsFaceup()) end
 function s.ritfilter(c,e,tp) return c:IsCode(CARD_SKYBLUE_BC) and c:IsCanBeSpecialSummoned(e,SUMMON_TYPE_RITUAL,tp,false,true) end
-function s.rescon(sg,e,tp,mg)
-	local c=e:GetHandler()
+-- 릴리스 후보 (패의 BC는 의식 소환할 카드라 뺀다). 모든 조합을 뒤지는 aux.SelectUnselectGroup은
+-- 패가 많을 때 너무 느려서(엔진이 멈춘다) 레벨 합계만 보고 판단한다
+function s.relgroup(tp)
+	return Duel.GetMatchingGroup(function(x) return s.relfilter(x) and not x:IsCode(CARD_SKYBLUE_BC) end,tp,LOCATION_HAND+LOCATION_MZONE,0,nil)
+end
+function s.finishable(sg,tp,c)
 	return sg:IsContains(c) and sg:GetSum(Card.GetLevel)>=12 and Duel.GetMZoneCount(tp,sg)>0
-		and Duel.IsExistingMatchingCard(s.ritfilter,tp,LOCATION_HAND,0,1,sg,e,tp)
 end
 function s.ritcost(e,tp,eg,ep,ev,re,r,rp,chk)
 	local c=e:GetHandler()
-	local g=Duel.GetMatchingGroup(s.relfilter,tp,LOCATION_HAND+LOCATION_MZONE,0,nil)
-	if chk==0 then return g:IsContains(c) and aux.SelectUnselectGroup(g,e,tp,1,#g,s.rescon,0) end
-	local sg=aux.SelectUnselectGroup(g,e,tp,1,#g,s.rescon,1,tp,HINTMSG_RELEASE,s.rescon)
+	local g=s.relgroup(tp)
+	if chk==0 then
+		return g:IsContains(c) and g:GetSum(Card.GetLevel)>=12 and Duel.GetMZoneCount(tp,c)>0
+			and Duel.IsExistingMatchingCard(s.ritfilter,tp,LOCATION_HAND,0,1,nil,e,tp)
+	end
+	local sg=Group.CreateGroup()
+	while true do
+		local fin=s.finishable(sg,tp,c)
+		Duel.Hint(HINT_SELECTMSG,tp,HINTMSG_RELEASE)
+		local cg=g:Clone()
+		cg:Sub(sg)
+		local tc=cg:SelectUnselect(sg,tp,fin,false,1,#g)
+		if not tc then
+			if fin then break end
+		elseif sg:IsContains(tc) then sg:RemoveCard(tc)
+		else sg:AddCard(tc) end
+	end
 	sg:KeepAlive()
 	e:SetLabelObject(sg)
 	Duel.Release(sg,REASON_COST+REASON_RITUAL+REASON_MATERIAL)

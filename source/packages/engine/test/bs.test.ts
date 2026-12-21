@@ -175,6 +175,36 @@ describe('BS', () => {
     noErrors(d);
   });
 
+  it('바이오 코어 ADH ④: 의식 소재가 된 ADH를 BC ②로 장착 → 장착에서 특수 소환, 상대 카드 1장 파괴 / 1턴 1번', async () => {
+    const d = await duel(
+      { mzone: ['바이오 코어 A', '바이오 코어 D', '바이오 코어 H', 'BS 벨'], hand: ['스카이블루 • BC'], extra: ['바이오 코어 ADH'] },
+      { mzone: ['레밍턴 · DH', '바이오 코어 H'] },
+    );
+    d.idle('spsummon', '바이오 코어 ADH');
+    d.select(['바이오 코어 A', '바이오 코어 D', '바이오 코어 H']);
+    d.auto();
+    d.passChains();
+    d.idle('activate', '바이오 코어 ADH', '①');
+    d.select(['바이오 코어 ADH', 'BS 벨']);
+    d.passChains();
+    d.select(['스카이블루 • BC']);
+    d.auto();
+    d.chain('스카이블루 • BC');
+    d.chain('BS 벨');
+    d.passChains();
+    d.select(['바이오 코어 ADH', '바이오 코어 A', '바이오 코어 H']);
+    d.passChains();
+    expect(d.names(0, 'szone')).toContain('바이오 코어 ADH');
+    d.idle('activate', '바이오 코어 ADH', '④');
+    d.passChains();
+    d.select(['레밍턴 · DH']);
+    d.passChains();
+    expect(d.names(0, 'mzone')).toContain('바이오 코어 ADH');
+    expect(d.names(1, 'grave')).toContain('레밍턴 · DH');
+    expect(d.names(1, 'mzone')).toEqual(['바이오 코어 H']);
+    noErrors(d);
+  });
+
   it('스카이블루 • BC ③: 상대 효과 발동 무효, 그 몬스터를 장착하고 "바이오 코어 A"로 취급', async () => {
     const d = await duel(
       { mzone: ['스카이블루 • BC'] },

@@ -72,6 +72,8 @@ const D = {
 };
 /** DH 서치 기본 순서 */
 const DH_WANTS = [D.chaduk, D.fuse, D.rem, D.sight, D.sieun, D.cat];
+/** 내 전개를 막는 상대 몬스터 (격리로 먼저 효과를 무효로 할 대상, 앞이 우선) */
+const BLOCKERS = ['가위의 마인', '버그의 마인', '확격보 · 스카이블루 BA', '확격보 · 차몽', '바이오 코어 ADH'];
 /** 공용 패 트랩 (어려움에서만) */
 const HANDTRAPS = ['스카이블루', '플라워캣', '라우트', '벨'];
 
@@ -258,6 +260,8 @@ export function botAnswer({ prompt: p, view, cards, mem }: BotInput): Answer {
           // DH 리벤지: 상대가 무언가 발동했고 상대 필드에 앞면 카드가 있을 때만 (내 전개 중에 블루를 묘지에서 빼 오지 않게)
           else if (n === D.revenge) s = oppActing && oppFaceUp() ? 72 : -1;
           // 장착된 코어의 특수 소환 효과: 상대 턴에, 상대 몬스터(H는 앞면 카드)가 있을 때
+          // ADH ④: 상대 턴에 상대 필드에 카드가 있고, 상대가 무언가 발동했거나 배틀 페이즈일 때
+          else if (n === S.ADH && d.includes('④')) s = !myTurn && (theirs.mzone.some(Boolean) || theirs.szone.some(Boolean)) && (oppActing || view.phase === 0x08) ? 74 : -1;
           else if (n === S.A && d.includes('④')) s = !myTurn && theirs.mzone.some((c) => c && (c.atk ?? 0) > 0) && (oppActing || view.phase === 0x08) ? 70 : -1;
           else if (n === S.D && d.includes('③')) s = !myTurn && theirs.mzone.some((c) => c && (c.def ?? 0) > 0) && (oppActing || view.phase === 0x08) ? 65 : -1;
           else if (n === S.H && d.includes('②')) s = !myTurn && oppActing && (theirs.mzone.some((c) => c && !(c.pos & POS.FACEDOWN_DEFENSE)) || theirs.szone.some(Boolean)) ? 78 : -1;
@@ -384,6 +388,12 @@ export function botAnswer({ prompt: p, view, cards, mem }: BotInput): Answer {
       return pool[Math.floor(Math.random() * pool.length)];
     }
     const oppHasCards = theirs.mzone.some(Boolean) || theirs.szone.some(Boolean);
+    // 0) 후공 돌파: 상대 필드에 방해 몬스터가 앞면으로 있으면 전개 전에 격리로 효과를 무효로 한다
+    const blocker = theirs.mzone.some((c) => c && !(c.pos & (POS.FACEDOWN_DEFENSE | POS.FACEDOWN_ATTACK)) && BLOCKERS.includes(name(c.code)));
+    if (blocker && view.phase !== 0x08) {
+      const iso = find('activate', N.isolate);
+      if (iso) return iso;
+    }
     // 1) BS: 바이오 코어 A(서치) → D 일반 소환 → D ②로 H → A+H로 벨(BC 서치) → A ③으로 A·D·H 소생
     //    → 세 장으로 ADH → ADH ①(ADH+벨 릴리스)로 BC 의식 소환 → BC ②로 코어 장착
     const aReady = inHand(S.A) || onField(S.A);
@@ -564,7 +574,7 @@ export function botAnswer({ prompt: p, view, cards, mem }: BotInput): Answer {
       });
     }
     if (/장착/.test(hint)) {
-      const want = [S.A, S.D, S.H];
+      const want = [S.ADH, S.A, S.H, S.D];
       const score = (k: number) => {
         const i = want.indexOf(name(list[k].code));
         return i >= 0 ? i : 50;
@@ -709,6 +719,14 @@ export function botAnswer({ prompt: p, view, cards, mem }: BotInput): Answer {
       const score = (k: number) => {
         const i = want.indexOf(name(list[k].code));
         return i >= 0 ? i : 50;
+      };
+      return idx.sort((a, b) => score(a) - score(b));
+    }
+    // 격리 대상: 방해 몬스터부터
+    if (name(mem.lastCode) === N.isolate && list.every((c) => c.ref.c !== me)) {
+      const score = (k: number) => {
+        const i = BLOCKERS.indexOf(name(list[k].code));
+        return i >= 0 ? i : 50 - atkOf(fieldView(list[k].ref)) / 1000;
       };
       return idx.sort((a, b) => score(a) - score(b));
     }
