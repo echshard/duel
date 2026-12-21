@@ -40,6 +40,8 @@ function monsterValue(c: CardView, card: Card | undefined): number {
   let v = 1 + Math.min(c.atk ?? 0, 5000) / 1500 + ((c.def ?? 0) >= 3000 ? 0.7 : 0);
   if (card.types.some((t) => ['fusion', 'synchro', 'xyz', 'link', 'ritual'].includes(t))) v += 2;
   if (NEGATORS.has(card.name) && !c.disabled) v += 3;
+  // BA: 상대 효과를 1턴에 2번 무효로 하고 공격력도 크다 → 확격보 전개의 끝, 가장 높게 친다
+  if (card.name === '확격보 · 스카이블루 BA' && !c.disabled) v += 7;
   return v;
 }
 
