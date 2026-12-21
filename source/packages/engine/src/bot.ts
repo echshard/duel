@@ -283,8 +283,12 @@ export function botAnswer({ prompt: p, view, cards, mem }: BotInput): Answer {
           else if (n === S.A && d.includes('④')) s = !myTurn && theirs.mzone.some((c) => c && (c.atk ?? 0) > 0) && (oppActing || view.phase === 0x08) ? 70 : -1;
           else if (n === S.D && d.includes('③')) s = !myTurn && theirs.mzone.some((c) => c && (c.def ?? 0) > 0) && (oppActing || view.phase === 0x08) ? 65 : -1;
           else if (n === S.H && d.includes('②')) s = !myTurn && oppActing && (theirs.mzone.some((c) => c && !(c.pos & POS.FACEDOWN_DEFENSE)) || theirs.szone.some(Boolean)) ? 78 : -1;
-          // 탈출 ②(묘지)는 쓰지 않는다: 엑시즈 몬스터는 BA ②로 다른 확격보 몬스터와 함께 한꺼번에 소생한다
-          else if (n === N.escape && d.includes('②')) s = -1;
+          // 탈출 ②(묘지): BA를 링크 소환할 때는 쓰지 않는다 (엑시즈 몬스터는 BA ②로 다른 확격보 몬스터와 함께 한꺼번에 소생).
+          // 그 밖의 상황(예: 상대 턴에 엑시즈 몬스터가 파괴됨)에서는 쓴다
+          else if (n === N.escape && d.includes('②')) {
+            const baNow = p.options.some((x) => name(x.card.code) === N.BA) || view.chain.some((l) => name(l.code) === N.BA);
+            s = baNow ? -1 : 50;
+          }
           else if (n === N.escape) s = -1; // 탈출 ①은 메인 페이즈에 직접
           else if (n === N.rout && d.includes('③')) s = oppActing ? 80 : -1;
           // A의 펜듈럼 효과(보호): 상대 턴에 상대가 무언가 발동했을 때만 (BA 등을 지킨다)
