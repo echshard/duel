@@ -89,7 +89,7 @@ export async function createLocalDuel(opts: LocalOptions): Promise<DuelControlle
       const req: SearchRequest = {
         id,
         kind,
-        assumeHandTraps: mem.level === 'transcend',
+        assumeHandTraps: false,
         decks: opts.decks,
         firstSeat: opts.firstSeat,
         seed: session.seed.map(String),

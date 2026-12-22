@@ -24,6 +24,8 @@ export interface SearchOptions {
   deadline?: number;
   /** 초월: 상대가 필드 효과와 가정한 패 트랩으로 방해한다고 보고, 패 트랩별로 해 본 점수를 섞는다 */
   assumeHandTraps?: boolean;
+  /** 상대 차례까지 내다본 점수의 비중 (0~1) */
+  htWeight?: number;
   /** 후보별 점수 기록 (분석용) */
   debug?: (label: string, score: number, chosenByHard: boolean) => void;
 }
@@ -89,6 +91,8 @@ interface RolloutOpts {
   oppActs?: boolean;
   /** 상대 패를 이 카드들로 가정한다 (덱 리스트에서 아직 안 보인 카드를 뽑아 넣는다). 가려진 진짜 패는 쓰지 않는다 */
   oppHand?: number[];
+  /** 내 차례가 끝난 뒤 상대 차례까지 이어 두고, 상대 차례가 끝났을 때 판을 매긴다 */
+  throughOppTurn?: boolean;
 }
 
 /** 간단한 난수 (같은 결정 안에서는 모든 후보에 같은 가정을 쓰려고 씨앗을 고정한다) */
@@ -167,7 +171,7 @@ function rollout(ctx: SearchContext, responses: ReplayEntry[], seat: Seat, answe
       const p = sim.currentPrompt;
       if (!p) break;
       const v = sim.buildView(p.player);
-      if (v.turn !== turn) break;
+      if (v.turn !== turn && !(ro.throughOppTurn && v.turn === turn + 1)) break;
       same = p.id === last ? same + 1 : 0;
       last = p.id;
       if (same > 12) break;
@@ -216,7 +220,6 @@ export function searchIdle(ctx: SearchContext, session: DuelSession, seat: Seat,
   const max = opts.maxCandidates ?? 12;
   if (cands.length === 1) return base;
 
-  const htCodes = opts.assumeHandTraps ? ASSUMED_HAND_TRAPS.map((n) => ctx.cards.find((c) => c.name === n)?.id).filter((x): x is number => !!x) : [];
   const timeUp = (k: number) => k > 1 && opts.deadline !== undefined && performance.now() > opts.deadline;
   // 1단계: 방해가 없을 때 (초월이면 상대 필드 효과는 쓴다)
   const scored: { a: Answer; s: number; k: number }[] = [];
@@ -228,27 +231,32 @@ export function searchIdle(ctx: SearchContext, session: DuelSession, seat: Seat,
     } catch {
       s = -Infinity;
     }
-    if (k === 0) s += 0.3; // 어려움 CPU의 선택을 기본으로, 확실히 나을 때만 바꾼다
+    // 어려움 CPU의 선택(정해 둔 전개 줄)을 기본으로, 확실히 나을 때만 바꾼다 (점수 오차로 줄을 흐트러뜨리지 않게)
+    if (k === 0) s += 'phase' in cands[0] ? 0.3 : 2;
     scored.push({ a: cands[k], s, k });
   }
-  // 2단계 (초월): 점수가 높은 몇 개만, 상대 패에 패 트랩이 하나 있다고 가정하고 다시 해 본다
-  if (htCodes.length) {
+  // 2단계 (초월): 점수가 높은 몇 개만, 상대 차례까지 내다본다.
+  // 상대 패는 덱 리스트에서 아직 안 보인 카드로 두 번 짐작해 넣고(진짜 패는 쓰지 않음), 상대는 내 전개에 패 트랩도 쓰고
+  // 자기 차례에 전개도 한다 → 내 필드가 상대 차례를 얼마나 잘 버티는지로 고른다
+  if (opts.assumeHandTraps) {
+    const opp = (1 - seat) as Seat;
+    const hands = [sampleOppHand(ctx, view, opp, p.id * 7919 + 1), sampleOppHand(ctx, view, opp, p.id * 104729 + 3)];
     const top = [...scored].sort((x, y) => y.s - x.s).slice(0, 3);
     if (!top.some((t) => t.k === 0) && scored[0]) top.push(scored[0]);
     for (const t of top) {
       let sum = 0;
       let n = 0;
-      for (const code of htCodes) {
-        if (opts.deadline !== undefined && performance.now() > opts.deadline) break;
+      for (const oppHand of hands) {
+        if (opts.deadline !== undefined && performance.now() > opts.deadline && n > 0) break;
         try {
-          sum += rollout(ctx, responses, seat, t.a, mem, { oppActs: true, oppHandTrap: code });
+          sum += rollout(ctx, responses, seat, t.a, mem, { oppActs: true, oppHand, throughOppTurn: true });
           n++;
         } catch {
           /* 이 가정은 건너뛴다 */
         }
       }
-      // 방해 없음 40% + 패 트랩 가정 60% (가정별로 똑같이)
-      if (n) t.s = 0.4 * t.s + 0.6 * (sum / n);
+      const w = opts.htWeight ?? 0.7;
+      if (n) t.s = (1 - w) * t.s + w * (sum / n) + (t.k === 0 ? 2 : 0);
     }
     for (const sc of scored) if (!top.includes(sc)) sc.s = -Infinity;
   }
@@ -314,6 +322,49 @@ export function searchChain(ctx: SearchContext, session: DuelSession, seat: Seat
     if (s > bestScore) {
       bestScore = s;
       best = cands[k];
+    }
+  }
+  return best;
+}
+
+/**
+ * 초월: 자기 차례의 고르기(서치할 카드, 대상, 효과 선택, 예/아니오)도 하나씩 끝까지 해 보고 고른다.
+ * 한 장만 고르는 선택만 다룬다 (여러 장은 경우의 수가 너무 많다).
+ */
+export function searchChoice(ctx: SearchContext, session: DuelSession, seat: Seat, mem: BotMemory, opts: SearchOptions = {}): Answer {
+  const p = session.currentPrompt;
+  const view = session.buildView(seat);
+  const base = botAnswer({ prompt: p!, view, cards: ctx.byId, mem: cloneMem(mem) });
+  if (!p || p.player !== seat) return base;
+  const cands: Answer[] = [];
+  if (p.kind === 'select' && p.max === 1 && p.min === 1) {
+    const seen = new Set<string>();
+    p.cards.forEach((c, i) => {
+      const k = `${c.code}:${c.ref.c}:${c.ref.l}`;
+      if (seen.has(k)) return;
+      seen.add(k);
+      cands.push({ kind: 'select', picks: [i] });
+    });
+  } else if (p.kind === 'option') for (const o of p.options) cands.push({ kind: 'option', i: o.i });
+  else if (p.kind === 'effectyn') cands.push({ kind: 'effectyn', yes: true }, { kind: 'effectyn', yes: false });
+  else if (p.kind === 'yesno') cands.push({ kind: 'yesno', yes: true }, { kind: 'yesno', yes: false });
+  const same = (a: Answer) => JSON.stringify(a) === JSON.stringify(base);
+  if (cands.length < 2 || !cands.some(same)) return base;
+  const order = [cands.find(same)!, ...cands.filter((a) => !same(a))];
+  let best = base;
+  let bestScore = -Infinity;
+  for (let k = 0; k < order.length && k < (opts.maxCandidates ?? 8); k++) {
+    if (k > 1 && opts.deadline !== undefined && performance.now() > opts.deadline) break;
+    let s: number;
+    try {
+      s = rollout(ctx, session.responses, seat, order[k], mem, { oppActs: false });
+    } catch {
+      s = -Infinity;
+    }
+    if (k === 0) s += 0.3;
+    if (s > bestScore) {
+      bestScore = s;
+      best = order[k];
     }
   }
   return best;

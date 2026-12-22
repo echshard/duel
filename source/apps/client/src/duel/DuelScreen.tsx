@@ -2331,6 +2331,7 @@ function PromptBar({
   else if (prompt?.kind === 'chain') {
     tone = 'tone-chain';
     if (prompt.forced) text = '처리할 효과를 고르세요';
+    else if (!prompt.options.length) text = chainTop ? `${chainTop.controller === me ? '내가' : '상대가'} 「${nameOf(chainTop.code)}」의 효과를 발동했습니다. 체인할 수 있는 효과는 없습니다 (체인 켜기).` : '체인할 수 있는 효과는 없습니다 (체인 켜기).';
     else if (chainTop) text = `${chainTop.controller === me ? '내가' : '상대가'} 「${nameOf(chainTop.code)}」의 효과를 발동했습니다. 아래 효과로 체인할 수 있습니다.`;
     else text = '지금 발동할 수 있는 효과가 있습니다.';
     // 내가 체인할 수 있는 효과: 카드마다 몇 번 효과인지와 그 본문. 누르면 바로 발동
