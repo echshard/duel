@@ -36,7 +36,7 @@ self.onmessage = async (ev: MessageEvent<SearchRequest>) => {
     const sim = cloneSession(ctx, q.responses);
     try {
       const mem = { ...q.mem, used: new Map(q.mem.used) };
-      const deadline = performance.now() + (q.deep ? 4000 : 6000);
+      const deadline = performance.now() + (q.deep ? 8000 : 6000);
       const answer = q.kind === 'chain' ? searchChain(ctx, sim, q.seat, mem, { deadline }) : searchIdle(ctx, sim, q.seat, mem, q.deep ? { maxCandidates: 12, deadline, prior: 0.1, refineTop: 3 } : { maxCandidates: 12, deadline, assumeHandTraps: q.assumeHandTraps });
       reply = { id: q.id, answer };
     } finally {

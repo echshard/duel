@@ -76,6 +76,8 @@ export interface SearchOptions {
   assumeHandTraps?: boolean;
   /** 1단계 점수가 높은 후보 몇 개를, 그다음 내 행동까지 수 읽기로 다시 매긴다 (깊게 읽기) */
   refineTop?: number;
+  /** 깊게 읽을 때 그다음 수에서 볼 후보 수 */
+  refineWidth?: number;
   /** 어려움 CPU의 선택(정해 둔 줄)에 더하는 가산점 (기본: 손으로 정한 점수 기준에 맞춘 2) */
   prior?: number;
   /** 상대 차례까지 내다본 점수의 비중 (0~1) */
@@ -308,7 +310,7 @@ export function searchIdle(ctx: SearchContext, session: DuelSession, seat: Seat,
       // 끝내기(차례 넘기기)는 더 읽을 것이 없다
       if (t.a.kind === 'idle' && 'phase' in t.a) continue;
       try {
-        const r = rollout(ctx, responses, seat, t.a, mem, { oppActs: false, nestedIdle: 1, nestedOpts: { maxCandidates: 8, prior: opts.prior, deadline: opts.deadline } });
+        const r = rollout(ctx, responses, seat, t.a, mem, { oppActs: false, nestedIdle: 1, nestedOpts: { maxCandidates: opts.refineWidth ?? 8, prior: opts.prior, deadline: opts.deadline } });
         t.s = Math.max(t.s, r + (t.k === 0 ? (opts.prior ?? 2) : 0));
       } catch {
         /* 그대로 둔다 */
