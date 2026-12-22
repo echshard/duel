@@ -6,6 +6,7 @@ import { DeckEditor } from "./components/DeckEditor";
 import { DeckList } from "./components/DeckList";
 import { takeDeckFromUrl } from "./components/DeckShare";
 import { Help } from "./components/Help";
+import { CardGuide } from "./guide/CardGuide";
 import { BanList } from "./components/BanList";
 import { Records } from "./components/Records";
 import { TutorialScreen, markDone } from "./tutorial/TutorialScreen";
@@ -23,7 +24,7 @@ import { PreDuelOverlay } from "./online/OnlinePanel";
 // 공유 링크로 들어왔으면 시작할 때 한 번만 읽는다
 const SHARED_DECK = takeDeckFromUrl();
 
-type Screen = "lobby" | "decks" | "editor" | "help" | "ban" | "records" | "duel" | "tutorial";
+type Screen = "lobby" | "decks" | "editor" | "help" | "ban" | "records" | "duel" | "tutorial" | "guide";
 
 export function App() {
   return (
@@ -182,6 +183,7 @@ function Shell() {
           goEdit={() => editDeck(state.selectedDeckId)}
           goDecks={() => setScreen("decks")}
           goHelp={() => setScreen("help")}
+          goGuide={() => setScreen("guide")}
           goBan={() => setScreen("ban")}
           goRecords={() => setScreen("records")}
           goTutorial={() => setScreen("tutorial")}
@@ -190,7 +192,8 @@ function Shell() {
           localBusy={busy}
         />
       )}
-      {screen === "help" && <Help onBack={() => setScreen("lobby")} />}
+      {screen === "help" && <Help onBack={() => setScreen("lobby")} onGuide={() => setScreen("guide")} onTutorial={() => setScreen("tutorial")} />}
+      {screen === "guide" && <CardGuide onBack={() => setScreen("lobby")} />}
       {screen === "tutorial" && <TutorialScreen key={tutSel ?? "none"} initial={tutSel} onBack={() => setScreen("lobby")} onStart={(id) => !busy && startTutorial(id)} />}
       {screen === "ban" && <BanList onBack={() => setScreen("lobby")} />}
       {screen === "records" && <Records onBack={() => setScreen("lobby")} onWatch={watchReplay} />}

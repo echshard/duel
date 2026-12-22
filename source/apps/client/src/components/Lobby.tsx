@@ -15,6 +15,7 @@ interface Props {
   goEdit: () => void;
   goDecks: () => void;
   goHelp: () => void;
+  goGuide: () => void;
   goBan: () => void;
   goRecords: () => void;
   goTutorial: () => void;
@@ -37,7 +38,7 @@ function keyCardOf(ids: number[]): Card | null {
   return cards.find((c) => c.imagePath) ?? cards[0] ?? null;
 }
 
-export function Lobby({ state, actions, goEdit, goDecks, goHelp, goBan, goRecords, goTutorial, onLocal, localBusy }: Props) {
+export function Lobby({ state, actions, goEdit, goDecks, goHelp, goGuide, goBan, goRecords, goTutorial, onLocal, localBusy }: Props) {
   const online = useOnline();
   const presence = usePresence(online.serverUrl);
   const [sheet, setSheet] = useState<Sheet>(null);
@@ -199,6 +200,9 @@ export function Lobby({ state, actions, goEdit, goDecks, goHelp, goBan, goRecord
         </button>
         <button type="button" className="hn" onClick={goDecks}>
           덱
+        </button>
+        <button type="button" className="hn" onClick={goGuide}>
+          카드 가이드
         </button>
         <button type="button" className="hn" onClick={goRecords}>
           기록

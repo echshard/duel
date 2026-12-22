@@ -148,3 +148,10 @@
 .replay-bar select { background: #16283d; color: #e6eef6; border: 0; border-radius: 8px; height: 32px; padding: 0 6px; box-shadow: inset 0 0 0 1px #2a4562; font-weight: 700; }
 body:has(.records) { min-width: 0; }
 @media (max-width: 760px) { .rc-body { padding: 8px 14px 30px; } .rc-stats { grid-template-columns: repeat(2, 1fr); } }
+/* 3분 요약 */
+.quick { display: grid; gap: 10px; margin: 12px 0; }
+.quick > div { display: grid; grid-template-columns: 150px minmax(0, 1fr); gap: 12px; align-items: baseline; padding: 12px 16px; border-radius: 12px; background: #0f1e31; box-shadow: inset 0 0 0 1px #1f3650; }
+.quick b { font-weight: 900; font-size: 15px; color: var(--teal); }
+.quick span { font-size: 14.5px; line-height: 1.6; }
+.faq dt { color: var(--teal); }
+@media (max-width: 700px) { .quick > div { grid-template-columns: 1fr; gap: 4px; } }
