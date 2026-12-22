@@ -7,6 +7,8 @@ export interface SearchRequest {
   kind: 'idle' | 'chain';
   /** 초월: 상대 패 트랩 가정 */
   assumeHandTraps: boolean;
+  /** 초월: 학습한 승률 예측으로 판단하고 더 깊게 읽는다 */
+  deep: boolean;
   decks: [DeckList, DeckList];
   firstSeat: Seat;
   seed: string[];

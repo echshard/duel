@@ -154,7 +154,7 @@ export function CpuSetup({ state, onStart, busy, myName }: { state: AppState; on
             ['hard', '어려움', '전개와 방해를 모두 하고, 패 트랩까지 씁니다'],
             ['expert', '최상', '어려움과 같게 두되, 패 트랩을 꽉 채운 덱을 씁니다 (Claude 덱일 때)'],
             ['master', '극상', '최상 덱으로, 수를 미리 읽어 패를 모두 써서 전개합니다'],
-            ['transcend', '초월', '극상에 더해, 상대 턴에도 수를 읽어 가장 아픈 순간에 방해합니다'],
+            ['transcend', '초월', '극상보다 한 수 더 깊게 읽고, CPU끼리 둔 2만 판으로 학습한 승률 예측으로 판단합니다'],
           ] as const
         ).map(([v, l, d]) => (
           <label key={v} className="radio" title={d}>

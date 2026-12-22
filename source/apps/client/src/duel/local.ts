@@ -90,6 +90,7 @@ export async function createLocalDuel(opts: LocalOptions): Promise<DuelControlle
         id,
         kind,
         assumeHandTraps: false,
+        deep: mem.level === 'transcend',
         decks: opts.decks,
         firstSeat: opts.firstSeat,
         seed: session.seed.map(String),
@@ -168,9 +169,7 @@ export async function createLocalDuel(opts: LocalOptions): Promise<DuelControlle
       const searchKind =
         deep && !q.retry && q.kind === 'idle' && view.turnPlayer === cpu
           ? 'idle'
-          : mem.level === 'transcend' && !q.retry && q.kind === 'chain' && view.turnPlayer !== cpu && q.options.length > 0
-            ? 'chain'
-            : null;
+          : null;
       if (searchKind) {
         void askSearch(cpu, searchKind).then((r) => {
           if (disposed || session.currentPrompt?.id !== q.id) return;

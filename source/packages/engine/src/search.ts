@@ -4,6 +4,7 @@
 import type { Card } from '@core-duel/shared';
 import { botAnswer, newBotMemory, noteIdle, type BotMemory } from './bot';
 import type { Answer, CardView, DuelView, PlayerView, Prompt, Seat } from './protocol';
+import { extractFeatures, makeCardIndex } from './features';
 import { DuelSession, type DeckList, type OcgCoreSync, type SeatSetup, type ReplayEntry } from './session';
 
 export interface SearchContext {
@@ -15,6 +16,55 @@ export interface SearchContext {
   firstSeat: Seat;
   seed: [bigint, bigint, bigint, bigint];
   setup?: [SeatSetup, SeatSetup];
+  /** 학습한 점수 기준 (있으면 손으로 정한 점수 대신 쓴다): 특징값과 곱할 가중치 */
+  learned?: LearnedEval;
+}
+
+export interface LearnedEval {
+  idx: Map<number, number>;
+  /** 선형: 특징값과 곱할 가중치 */
+  w?: Float32Array;
+  /** 결정 트리 묶음: 트리마다 [특징 번호(-1이면 잎), 기준값, 왼쪽, 오른쪽, 잎 값]을 노드 순서로 이어 붙인 배열 */
+  trees?: Float64Array[];
+  base?: number;
+}
+
+/** 학습한 가중치 파일({cards, w})을 지금 카드 목록에 맞춰 읽는다. 카드 목록이 다르면 쓰지 않는다 */
+export function loadLearnedEval(cards: Card[], file: { cards: number[]; w?: number[]; trees?: number[][]; base?: number }): LearnedEval | undefined {
+  if (file.cards.length !== cards.length || file.cards.some((id, i) => cards[i].id !== id)) return undefined;
+  const idx = makeCardIndex(cards);
+  if (file.trees) return { idx, trees: file.trees.map((t) => Float64Array.from(t)), base: file.base ?? 0 };
+  if (file.w) return { idx, w: Float32Array.from(file.w) };
+  return undefined;
+}
+
+/** 학습한 기준의 점수: 이길 확률의 로짓(+면 유리). 다음 차례가 누구인지도 넣는다 */
+function learnedScore(le: LearnedEval, cards: Card[], view: DuelView, seat: Seat): number {
+  const f = extractFeatures(view, seat, cards, le.idx, view.turnPlayer === seat);
+  return scoreFeatures(le, f);
+}
+
+/** 특징값의 점수 (이길 확률의 로짓) */
+export function scoreFeatures(le: LearnedEval, f: Float32Array): number {
+  if (le.trees) {
+    let s = le.base ?? 0;
+    for (const t of le.trees) {
+      let n = 0;
+      for (;;) {
+        const o = n * 5;
+        const feat = t[o];
+        if (feat < 0) {
+          s += t[o + 4];
+          break;
+        }
+        n = f[feat] <= t[o + 1] ? t[o + 2] : t[o + 3];
+      }
+    }
+    return s;
+  }
+  let s = 0;
+  for (let i = 0; i < f.length; i++) s += f[i] * le.w![i];
+  return s;
 }
 
 export interface SearchOptions {
@@ -24,6 +74,10 @@ export interface SearchOptions {
   deadline?: number;
   /** 초월: 상대가 필드 효과와 가정한 패 트랩으로 방해한다고 보고, 패 트랩별로 해 본 점수를 섞는다 */
   assumeHandTraps?: boolean;
+  /** 1단계 점수가 높은 후보 몇 개를, 그다음 내 행동까지 수 읽기로 다시 매긴다 (깊게 읽기) */
+  refineTop?: number;
+  /** 어려움 CPU의 선택(정해 둔 줄)에 더하는 가산점 (기본: 손으로 정한 점수 기준에 맞춘 2) */
+  prior?: number;
   /** 상대 차례까지 내다본 점수의 비중 (0~1) */
   htWeight?: number;
   /** 후보별 점수 기록 (분석용) */
@@ -93,6 +147,9 @@ interface RolloutOpts {
   oppHand?: number[];
   /** 내 차례가 끝난 뒤 상대 차례까지 이어 두고, 상대 차례가 끝났을 때 판을 매긴다 */
   throughOppTurn?: boolean;
+  /** 이어 둘 때, 내 다음 메인 페이즈 행동 몇 번을 (한 단계) 수 읽기로 고른다 */
+  nestedIdle?: number;
+  nestedOpts?: SearchOptions;
 }
 
 /** 간단한 난수 (같은 결정 안에서는 모든 후보에 같은 가정을 쓰려고 씨앗을 고정한다) */
@@ -175,10 +232,17 @@ function rollout(ctx: SearchContext, responses: ReplayEntry[], seat: Seat, answe
       same = p.id === last ? same + 1 : 0;
       last = p.id;
       if (same > 12) break;
-      const a: Answer = p.player === seat ? botAnswer({ prompt: p, view: v, cards: ctx.byId, mem: myMem }) : opponentAnswer(p, v, ctx, opMem, allowed, !!ro.oppActs);
+      let a: Answer;
+      if (p.player === seat && p.kind === 'idle' && !p.retry && (ro.nestedIdle ?? 0) > 0) {
+        ro = { ...ro, nestedIdle: ro.nestedIdle! - 1 };
+        a = searchIdle(ctx, sim, seat, myMem, ro.nestedOpts ?? {});
+        noteIdle(myMem, p, v, a);
+      } else a = p.player === seat ? botAnswer({ prompt: p, view: v, cards: ctx.byId, mem: myMem }) : opponentAnswer(p, v, ctx, opMem, allowed, !!ro.oppActs);
       sim.respond(p.player, a, p.id);
     }
-    return evaluate(sim.buildView(seat), seat, ctx.byId, sim.ended ? sim.duelResult?.winner ?? null : undefined);
+    const winner = sim.ended ? sim.duelResult?.winner ?? null : undefined;
+    if (ctx.learned && winner == null) return learnedScore(ctx.learned, ctx.cards, sim.buildView(seat), seat);
+    return evaluate(sim.buildView(seat), seat, ctx.byId, winner);
   } finally {
     sim.destroy();
   }
@@ -232,8 +296,24 @@ export function searchIdle(ctx: SearchContext, session: DuelSession, seat: Seat,
       s = -Infinity;
     }
     // 어려움 CPU의 선택(정해 둔 전개 줄)을 기본으로, 확실히 나을 때만 바꾼다 (점수 오차로 줄을 흐트러뜨리지 않게)
-    if (k === 0) s += 'phase' in cands[0] ? 0.3 : 2;
+    if (k === 0) s += 'phase' in cands[0] ? (opts.prior ?? 2) * 0.15 : opts.prior ?? 2;
     scored.push({ a: cands[k], s, k });
+  }
+  // 깊게 읽기: 점수가 높은 몇 개는 그다음 내 행동도 수 읽기로 골라 끝까지 두어 다시 매긴다
+  if (opts.refineTop) {
+    const top = [...scored].filter((x) => x.s > -Infinity).sort((x, y) => y.s - x.s).slice(0, opts.refineTop);
+    if (!top.some((t) => t.k === 0) && scored[0]) top.push(scored[0]);
+    for (const t of top) {
+      if (opts.deadline !== undefined && performance.now() > opts.deadline) break;
+      // 끝내기(차례 넘기기)는 더 읽을 것이 없다
+      if (t.a.kind === 'idle' && 'phase' in t.a) continue;
+      try {
+        const r = rollout(ctx, responses, seat, t.a, mem, { oppActs: false, nestedIdle: 1, nestedOpts: { maxCandidates: 8, prior: opts.prior, deadline: opts.deadline } });
+        t.s = Math.max(t.s, r + (t.k === 0 ? (opts.prior ?? 2) : 0));
+      } catch {
+        /* 그대로 둔다 */
+      }
+    }
   }
   // 2단계 (초월): 점수가 높은 몇 개만, 상대 차례까지 내다본다.
   // 상대 패는 덱 리스트에서 아직 안 보인 카드로 두 번 짐작해 넣고(진짜 패는 쓰지 않음), 상대는 내 전개에 패 트랩도 쓰고
@@ -256,7 +336,7 @@ export function searchIdle(ctx: SearchContext, session: DuelSession, seat: Seat,
         }
       }
       const w = opts.htWeight ?? 0.7;
-      if (n) t.s = (1 - w) * t.s + w * (sum / n) + (t.k === 0 ? 2 : 0);
+      if (n) t.s = (1 - w) * t.s + w * (sum / n) + (t.k === 0 ? opts.prior ?? 2 : 0);
     }
     for (const sc of scored) if (!top.includes(sc)) sc.s = -Infinity;
   }
@@ -317,7 +397,7 @@ export function searchChain(ctx: SearchContext, session: DuelSession, seat: Seat
     } catch {
       s = -Infinity;
     }
-    if (k === 0) s += 0.3;
+    if (k === 0) s += (opts.prior ?? 2) * 0.15;
     if (opts.debug) opts.debug(JSON.stringify(cands[k]), s, k === 0);
     if (s > bestScore) {
       bestScore = s;
@@ -361,10 +441,48 @@ export function searchChoice(ctx: SearchContext, session: DuelSession, seat: Sea
     } catch {
       s = -Infinity;
     }
-    if (k === 0) s += 0.3;
+    if (k === 0) s += (opts.prior ?? 2) * 0.15;
     if (s > bestScore) {
       bestScore = s;
       best = order[k];
+    }
+  }
+  return best;
+}
+
+/** 배틀 페이즈의 행동(어느 몬스터로 무엇을 공격할지, 메인 2로 갈지)도 차례 끝까지 해 보고 고른다 */
+export function searchBattle(ctx: SearchContext, session: DuelSession, seat: Seat, mem: BotMemory, opts: SearchOptions = {}): Answer {
+  const p = session.currentPrompt;
+  const view = session.buildView(seat);
+  const base = botAnswer({ prompt: p!, view, cards: ctx.byId, mem: cloneMem(mem) });
+  if (!p || p.kind !== 'battle' || p.player !== seat) return base;
+  const cands: Answer[] = [base];
+  const seen = new Set([JSON.stringify(base)]);
+  const push = (a: Answer) => {
+    const k = JSON.stringify(a);
+    if (!seen.has(k)) {
+      seen.add(k);
+      cands.push(a);
+    }
+  };
+  for (const a of p.actions) push({ kind: 'battle', i: a.i });
+  if (p.canM2) push({ kind: 'battle', phase: 'main2' });
+  if (p.canEnd) push({ kind: 'battle', phase: 'end' });
+  if (cands.length === 1) return base;
+  let best = base;
+  let bestScore = -Infinity;
+  for (let k = 0; k < cands.length && k < (opts.maxCandidates ?? 10); k++) {
+    if (k > 1 && opts.deadline !== undefined && performance.now() > opts.deadline) break;
+    let s: number;
+    try {
+      s = rollout(ctx, session.responses, seat, cands[k], mem, { oppActs: false });
+    } catch {
+      s = -Infinity;
+    }
+    if (k === 0) s += (opts.prior ?? 2) * 0.15;
+    if (s > bestScore) {
+      bestScore = s;
+      best = cands[k];
     }
   }
   return best;
