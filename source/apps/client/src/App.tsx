@@ -193,7 +193,7 @@ function Shell() {
         />
       )}
       {screen === "help" && <Help onBack={() => setScreen("lobby")} onGuide={() => setScreen("guide")} onTutorial={() => setScreen("tutorial")} />}
-      {screen === "guide" && <CardGuide onBack={() => setScreen("lobby")} />}
+      {screen === "guide" && <CardGuide onBack={() => setScreen("lobby")} onLesson={(id) => !busy && startTutorial(id)} />}
       {screen === "tutorial" && <TutorialScreen key={tutSel ?? "none"} initial={tutSel} onBack={() => setScreen("lobby")} onStart={(id) => !busy && startTutorial(id)} />}
       {screen === "ban" && <BanList onBack={() => setScreen("lobby")} />}
       {screen === "records" && <Records onBack={() => setScreen("lobby")} onWatch={watchReplay} />}
