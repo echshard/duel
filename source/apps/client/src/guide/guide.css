@@ -91,3 +91,13 @@
 .cg-step { color: var(--ink-2); font-weight: 800; font-size: 12px; padding-top: 2px; }
 .cg-pick { color: var(--ink-2); }
 @media (max-width: 860px) { .cg-tabs button { font-size: 12.5px; } .cg-use-list li { grid-template-columns: 1fr; gap: 0; } }
+/* 효과 번호에 마우스를 올리면 뜨는 설명 */
+.cg-eff { position: relative; display: inline-flex; cursor: help; outline: none; }
+.cg-eff .cg-n { text-decoration: underline dotted; text-underline-offset: 3px; }
+.cg-tip { display: none; position: absolute; left: 0; top: calc(100% + 6px); z-index: 20; width: max-content; max-width: min(420px, 80vw); padding: 10px 12px; border-radius: 10px; background: #13263d; color: var(--ink); font-size: 13px; font-weight: 600; line-height: 1.6; box-shadow: 0 10px 30px rgba(0, 0, 0, 0.55), inset 0 0 0 1px var(--teal); white-space: normal; }
+.cg-tip b { display: block; color: var(--teal); font-weight: 900; margin-bottom: 2px; }
+.cg-eff:hover .cg-tip, .cg-eff:focus .cg-tip, .cg-eff:focus-within .cg-tip { display: block; }
+.cg-by li { align-items: flex-start; }
+.cg-by-body { display: grid; gap: 4px; padding-top: 4px; min-width: 0; flex: 1; }
+.cg-by-how { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.cg-by-text { font-size: 13px; color: var(--ink); line-height: 1.55; max-width: 70ch; }

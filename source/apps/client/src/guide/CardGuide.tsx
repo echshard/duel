@@ -4,7 +4,7 @@ import { CARDS } from '../data';
 import { CardDetail } from '../components/CardDetail';
 import { MiniCard } from '../components/CardFrame';
 import { GUIDE, trapsFor, type Fetch } from './cardGuide';
-import { effectInfo, fillByKind, howTo, usageOf } from './effectInfo';
+import { effectInfo, fillByKind, howTo } from './effectInfo';
 import '../components/decks.css';
 import './guide.css';
 
@@ -40,6 +40,31 @@ function fetchersOf(card: Card): { from: Card; f: Fetch }[] {
   return out;
 }
 
+/** 효과 번호 (①, 펜듈럼 ① …). 마우스를 올리거나 누르면 그 효과 설명이 뜬다 */
+function EffBadge({ card, eff }: { card: Card; eff: string }) {
+  const base = eff.replace(/\s*\(.*\)$/, '');
+  const text = GUIDE[card.name]?.easy.find(([n]) => n === base)?.[1];
+  return (
+    <span className="cg-eff" tabIndex={text ? 0 : -1}>
+      <span className="cg-n">{eff}</span>
+      {text && (
+        <span className="cg-tip" role="tooltip">
+          <b>
+            {card.name} {base}
+          </b>
+          {text}
+        </span>
+      )}
+    </span>
+  );
+}
+
+/** 효과 설명 한 줄 */
+function effText(card: Card, eff: string): string | undefined {
+  const base = eff.replace(/\s*\(.*\)$/, '');
+  return GUIDE[card.name]?.easy.find(([n]) => n === base)?.[1];
+}
+
 function Chip({ card, onPick }: { card: Card; onPick: (c: Card) => void }) {
   return (
     <button type="button" className="cg-chip" onClick={() => onPick(card)} title={`${card.name} 보기`}>
@@ -73,7 +98,6 @@ export function CardGuide({ onBack, onLesson }: { onBack: () => void; onLesson?:
   const g = GUIDE[sel.name];
   const fetchers = useMemo(() => fetchersOf(sel), [sel]);
   const infos = useMemo(() => effectInfo(sel), [sel]);
-  const usage = useMemo(() => usageOf(sel), [sel]);
 
   return (
     <div className="cguide dk">
@@ -189,7 +213,7 @@ export function CardGuide({ onBack, onLesson }: { onBack: () => void; onLesson?:
                 return (
                   <div key={i} className="cg-fetch">
                     <div className="cg-fetch-top">
-                      <span className="cg-n">{f.eff}</span>
+                      <EffBadge card={sel} eff={f.eff} />
                       <span className="cg-from">{f.from}</span>
                       <span className="cg-arrow">→</span>
                       <span className={`cg-how ${HOW_CLASS[f.how] ?? ''}`}>{f.how}</span>
@@ -228,9 +252,12 @@ export function CardGuide({ onBack, onLesson }: { onBack: () => void; onLesson?:
                 {fetchers.map(({ from, f }, i) => (
                   <li key={i}>
                     <Chip card={from} onPick={pick} />
-                    <span className="cg-by-how">
-                      {f.eff} · {f.from}에서 <span className={`cg-how ${HOW_CLASS[f.how] ?? ''}`}>{f.how}</span>
-                    </span>
+                    <div className="cg-by-body">
+                      <span className="cg-by-how">
+                        <EffBadge card={from} eff={f.eff} /> {f.from}에서 <span className={`cg-how ${HOW_CLASS[f.how] ?? ''}`}>{f.how}</span>
+                      </span>
+                      {effText(from, f.eff) && <span className="cg-by-text">{effText(from, f.eff)}</span>}
+                    </div>
                   </li>
                 ))}
               </ul>
@@ -238,39 +265,6 @@ export function CardGuide({ onBack, onLesson }: { onBack: () => void; onLesson?:
               <p className="cg-none">이 카드를 직접 가져오는 카드는 없어요. 드로우나 소환 조건으로 꺼내요.</p>
             )}
           </section>
-
-          {usage.length > 0 && (
-            <section className="cg-sec">
-              <h3>실제로 이렇게 써요 (튜토리얼 전개에서)</h3>
-              {Object.entries(
-                usage.reduce<Record<string, typeof usage>>((acc, u) => {
-                  (acc[u.lessonId] ??= []).push(u);
-                  return acc;
-                }, {}),
-              ).map(([id, steps]) => (
-                <div key={id} className="cg-use">
-                  <div className="cg-use-top">
-                    <b>{steps[0].lessonTitle}</b>
-                    {onLesson && (
-                      <button type="button" className="cg-toggle" onClick={() => onLesson(id)}>
-                        이 레슨 해 보기
-                      </button>
-                    )}
-                  </div>
-                  <ol className="cg-use-list">
-                    {steps.map((u, i) => (
-                      <li key={i}>
-                        <span className="cg-step">
-                          {u.step}/{u.total}단계
-                        </span>
-                        <span className={u.kind === 'pick' ? 'cg-pick' : ''}>{u.say.replace(/\*\*/g, '')}</span>
-                      </li>
-                    ))}
-                  </ol>
-                </div>
-              ))}
-            </section>
-          )}
 
           {g?.tips?.length ? (
             <section className="cg-sec">
