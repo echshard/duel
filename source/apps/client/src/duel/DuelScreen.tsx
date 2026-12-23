@@ -416,6 +416,7 @@ export function DuelScreen({
   autoPlace = false,
   chainMode = 'when-possible',
   onChainMode,
+  myField = 'normal',
 }: {
   ctl: DuelController;
   onExit: () => void;
@@ -423,6 +424,8 @@ export function DuelScreen({
   autoPlace?: boolean;
   chainMode?: ChainMode;
   onChainMode?: (m: ChainMode) => void;
+  /** 내 쪽 필드 꾸미기 (업적 보상) */
+  myField?: 'normal' | 'bs';
 }) {
   const s = useSyncExternalStore(ctl.subscribe, ctl.get);
   const st = s.st;
@@ -1306,7 +1309,8 @@ export function DuelScreen({
       </div>
     );
     return (
-      <div className={`side ${top ? 'opp' : 'mine'}`}>
+      <div className={`side ${top ? 'opp' : 'mine'}${!top && myField === 'bs' ? ' field-bs' : ''}`}>
+        {!top && myField === 'bs' && <BsFieldDeco />}
         {top ? right : left}
         <div className="side-mid">{top ? [sRow, mRow] : [mRow, sRow]}</div>
         {top ? left : right}
@@ -2701,5 +2705,76 @@ function SidePanel({
         })}
       </div>
     </aside>
+  );
+}
+
+/** BS 필드: 바이오 코어 연구소의 설계도 같은 내 쪽 필드 (업적 보상) */
+function BsFieldDeco() {
+  return (
+    <div className="bsf-deco" aria-hidden="true">
+      <svg className="bsf-svg" viewBox="0 0 1000 400" preserveAspectRatio="none">
+        <defs>
+          <pattern id="bsf-grid" width="20" height="20" patternUnits="userSpaceOnUse">
+            <path d="M20 0H0V20" fill="none" stroke="rgba(120,230,255,0.10)" strokeWidth="0.6" />
+          </pattern>
+          <pattern id="bsf-grid2" width="100" height="100" patternUnits="userSpaceOnUse">
+            <path d="M100 0H0V100" fill="none" stroke="rgba(120,230,255,0.18)" strokeWidth="1" />
+          </pattern>
+          <filter id="bsf-glow" x="-20%" y="-20%" width="140%" height="140%">
+            <feGaussianBlur stdDeviation="3" result="b" />
+            <feMerge>
+              <feMergeNode in="b" />
+              <feMergeNode in="SourceGraphic" />
+            </feMerge>
+          </filter>
+          <linearGradient id="bsf-trace" x1="0" x2="1">
+            <stop offset="0" stopColor="#3ff2c6" stopOpacity="0" />
+            <stop offset="0.5" stopColor="#3ff2c6" stopOpacity="0.9" />
+            <stop offset="1" stopColor="#3ff2c6" stopOpacity="0" />
+          </linearGradient>
+        </defs>
+        <rect width="1000" height="400" fill="url(#bsf-grid)" />
+        <rect width="1000" height="400" fill="url(#bsf-grid2)" />
+        {/* 회로 배선 */}
+        <g className="bsf-wires" fill="none" stroke="rgba(63,242,198,0.5)" strokeWidth="2.5" filter="url(#bsf-glow)">
+          <path d="M0 200 H120 L150 170 H330 L360 200 H640 L670 230 H850 L880 200 H1000" />
+          <path d="M60 0 V60 L90 90 V310 L60 340 V400" />
+          <path d="M940 0 V60 L910 90 V310 L940 340 V400" />
+          <path d="M200 400 V350 L230 320 H770 L800 350 V400" />
+        </g>
+        <g className="bsf-pulse" fill="none" stroke="#b6fff0" strokeWidth="5" strokeLinecap="round" filter="url(#bsf-glow)">
+          <path d="M0 200 H120 L150 170 H330 L360 200 H640 L670 230 H850 L880 200 H1000" pathLength="100" />
+          <path d="M200 400 V350 L230 320 H770 L800 350 V400" pathLength="100" />
+          <path d="M60 0 V60 L90 90 V310 L60 340 V400" pathLength="100" />
+          <path d="M940 400 V340 L910 310 V90 L940 60 V0" pathLength="100" />
+        </g>
+        {/* 배선 이음점: 깜박이는 노드 */}
+        <g className="bsf-nodes" fill="#3ff2c6" filter="url(#bsf-glow)">
+          {[[150, 170], [330, 170], [360, 200], [640, 200], [670, 230], [850, 230], [90, 90], [90, 310], [910, 90], [910, 310], [230, 320], [770, 320]].map(([x, y], i) => (
+            <circle key={i} cx={x} cy={y} r="5" style={{ animationDelay: `${(i * 0.37) % 2.2}s` }} />
+          ))}
+        </g>
+        {/* 반응로 고리 */}
+        <g className="bsf-core" transform="translate(500 200)">
+          <circle r="190" fill="rgba(63,242,198,0.05)" className="bsf-breathe" />
+          <circle r="150" fill="none" stroke="rgba(120,230,255,0.35)" strokeWidth="1.5" strokeDasharray="4 6" className="bsf-spin-r" />
+          <circle r="118" fill="none" stroke="rgba(63,242,198,0.55)" strokeWidth="4" strokeDasharray="60 14" className="bsf-spin" filter="url(#bsf-glow)" />
+          <circle r="86" fill="none" stroke="rgba(120,230,255,0.4)" strokeWidth="1.5" />
+          <path d="M-28 -48 L28 -48 L56 0 L28 48 L-28 48 L-56 0 Z" fill="rgba(63,242,198,0.14)" stroke="#3ff2c6" strokeWidth="2.5" filter="url(#bsf-glow)" className="bsf-breathe" />
+          <text y="6" textAnchor="middle" fill="rgba(182,255,240,0.85)" fontSize="18" fontWeight="800" fontFamily="ui-monospace, Menlo, monospace" letterSpacing="3">CORE</text>
+        </g>
+        {/* 눈금 */}
+        <g stroke="rgba(120,230,255,0.35)" strokeWidth="1">
+          {Array.from({ length: 51 }, (_, i) => (
+            <line key={i} x1={i * 20} y1="0" x2={i * 20} y2={i % 5 === 0 ? 10 : 5} />
+          ))}
+        </g>
+      </svg>
+      <span className="bsf-label l1">BS-LAB · BIO CORE REACTOR</span>
+      <span className="bsf-label l2">SECTOR 01 · A / D / H</span>
+      <span className="bsf-scan" />
+      <span className="bsf-hazard" />
+      <span className="bsf-rim" />
+    </div>
   );
 }

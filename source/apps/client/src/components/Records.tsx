@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import type { Seat } from '@core-duel/engine';
 import { useOnline } from '../online/OnlineContext';
 import { deleteReplay, listReplays, type ReplayRecord } from '../replay/store';
+import { loadAchievements, TRANSCEND_THEMES } from '../achievements';
 import './decks.css';
 import './help.css';
 
@@ -73,6 +74,31 @@ export function Records({ onBack, onWatch }: { onBack: () => void; onWatch: (r: 
         <span className="dl-count">전적과 리플레이</span>
       </header>
       <main className="rc-body">
+        <section className="bl-group rc-ach">
+          <h2>업적</h2>
+          {(() => {
+            const a = loadAchievements();
+            const done = TRANSCEND_THEMES.filter((t) => a.transcendWins[t]).length;
+            return (
+              <div className={`ach${a.bsField ? ' done' : ''}`}>
+                <div className="ach-top">
+                  <b>초월 정복</b>
+                  <span className="ach-reward">보상: BS 필드 {a.bsField ? '· 획득' : ''}</span>
+                </div>
+                <p>CPU 대전에서 선공을 「무작위」로 두고, 초월 난이도 Claude 덱 세 개를 각각 한 번씩 이기세요.</p>
+                <div className="ach-steps">
+                  {TRANSCEND_THEMES.map((t) => (
+                    <span key={t} className={a.transcendWins[t] ? 'ok' : ''}>
+                      {a.transcendWins[t] ? '✓' : '○'} {t}
+                    </span>
+                  ))}
+                  <em>{done}/3</em>
+                </div>
+                {a.bsField && <p className="ach-note">덱 편집 화면 위쪽 「필드」에서 BS 필드를 고를 수 있어요.</p>}
+              </div>
+            );
+          })()}
+        </section>
         <section className="bl-group rc-online">
           <h2>온라인 전적</h2>
           {!u ? (

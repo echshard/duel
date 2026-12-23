@@ -155,3 +155,17 @@ body:has(.records) { min-width: 0; }
 .quick span { font-size: 14.5px; line-height: 1.6; }
 .faq dt { color: var(--teal); }
 @media (max-width: 700px) { .quick > div { grid-template-columns: 1fr; gap: 4px; } }
+/* 업적 */
+.rc-ach h2 { font-size: 19px; font-weight: 900; margin-bottom: 12px; }
+.ach { padding: 14px 16px; border-radius: 12px; background: #0f1e31; box-shadow: inset 0 0 0 1px #1f3650; }
+.ach.done { box-shadow: inset 0 0 0 2px #3ff2c6, 0 0 18px rgba(63, 242, 198, 0.2); }
+.ach-top { display: flex; align-items: center; gap: 10px; margin-bottom: 6px; }
+.ach-top b { font-size: 16px; font-weight: 900; }
+.ach-reward { font-size: 12.5px; font-weight: 800; color: #3ff2c6; }
+.ach p { font-size: 13.5px; color: var(--ink-2); line-height: 1.6; margin: 0 0 10px; }
+.ach-steps { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.ach-steps span { padding: 4px 12px; border-radius: 999px; font-weight: 800; font-size: 13px; background: #13263d; color: var(--ink-2); }
+.ach-steps span.ok { background: rgba(63, 242, 198, 0.15); color: #3ff2c6; }
+.ach-steps em { font-style: normal; font-weight: 900; color: var(--ink-2); margin-left: 4px; }
+.ach-note { margin-top: 10px !important; color: var(--ink) !important; }
+.field-seg button:disabled { opacity: 0.55; cursor: not-allowed; }

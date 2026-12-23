@@ -1629,3 +1629,42 @@ button.pile:hover .pile-slot { transform: translateY(-2px); }
   /* 체인 확인 버튼: 필드를 가리지 않게 내 LP와 페이즈 버튼 사이로 */
   .phase-dock .chain-mode { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(var(--hh) + 20px); z-index: 7; }
 }
+
+/* ───── BS 필드 (업적 보상): 내 쪽만, 바이오 코어 연구소 설계도 ───── */
+.side.mine.field-bs { position: relative; isolation: isolate; border-radius: 12px; padding: calc(var(--cw) * 0.12); margin: calc(var(--cw) * -0.12); background: radial-gradient(ellipse at 50% 55%, rgba(30, 120, 130, 0.35), rgba(6, 22, 34, 0.92) 70%), #061522; box-shadow: inset 0 0 0 1px rgba(63, 242, 198, 0.45), inset 0 0 40px rgba(63, 242, 198, 0.12), 0 0 24px rgba(63, 242, 198, 0.18); }
+.bsf-deco { position: absolute; inset: 0; z-index: -1; overflow: hidden; border-radius: inherit; pointer-events: none; }
+.bsf-svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.bsf-pulse path { stroke-dasharray: 12 88; animation: bsfFlow 3.6s linear infinite; }
+.bsf-pulse path + path { animation-duration: 5.2s; animation-delay: -1.4s; }
+@keyframes bsfFlow { from { stroke-dashoffset: 100; } to { stroke-dashoffset: 0; } }
+.bsf-spin { transform-origin: 0 0; animation: bsfSpin 24s linear infinite; }
+@keyframes bsfSpin { to { transform: rotate(360deg); } }
+.bsf-label { position: absolute; font: 700 calc(var(--cw) * 0.13)/1 ui-monospace, 'SFMono-Regular', Menlo, monospace; letter-spacing: 0.12em; color: rgba(120, 230, 255, 0.55); }
+.bsf-label.l1 { left: 10px; bottom: 6px; }
+.bsf-label.l2 { right: 10px; top: 6px; }
+.bsf-scan { position: absolute; left: 0; right: 0; height: 30%; top: -30%; background: linear-gradient(transparent, rgba(63, 242, 198, 0.08), transparent); animation: bsfScan 6s ease-in-out infinite; }
+@keyframes bsfScan { 0% { top: -30%; } 60%, 100% { top: 110%; } }
+/* 칸: 공학 부품처럼 모서리 브래킷 */
+.side.mine.field-bs .zone { background: rgba(6, 30, 44, 0.72); box-shadow: inset 0 0 0 1px rgba(120, 230, 255, 0.28); }
+.side.mine.field-bs .zone::before { content: ''; position: absolute; inset: 3px; pointer-events: none; border-radius: 4px;
+  background:
+    linear-gradient(#3ff2c6, #3ff2c6) top left / 10px 2px no-repeat, linear-gradient(#3ff2c6, #3ff2c6) top left / 2px 10px no-repeat,
+    linear-gradient(#3ff2c6, #3ff2c6) top right / 10px 2px no-repeat, linear-gradient(#3ff2c6, #3ff2c6) top right / 2px 10px no-repeat,
+    linear-gradient(#3ff2c6, #3ff2c6) bottom left / 10px 2px no-repeat, linear-gradient(#3ff2c6, #3ff2c6) bottom left / 2px 10px no-repeat,
+    linear-gradient(#3ff2c6, #3ff2c6) bottom right / 10px 2px no-repeat, linear-gradient(#3ff2c6, #3ff2c6) bottom right / 2px 10px no-repeat;
+  opacity: 0.55; }
+.side.mine.field-bs .zone.pz { background: linear-gradient(135deg, rgba(63, 242, 198, 0.12), rgba(6, 30, 44, 0.72)); }
+.side.mine.field-bs .zone.selectable { box-shadow: inset 0 0 0 2px var(--gold), 0 0 14px rgba(242, 193, 78, 0.45); }
+@media (prefers-reduced-motion: reduce) { .bsf-pulse path, .bsf-spin, .bsf-scan { animation: none; } }
+.bsf-nodes circle { animation: bsfBlink 2.2s ease-in-out infinite; }
+@keyframes bsfBlink { 0%, 100% { opacity: 0.25; } 50% { opacity: 1; } }
+.bsf-spin-r { transform-origin: 0 0; animation: bsfSpin 40s linear infinite reverse; }
+.bsf-breathe { transform-origin: 0 0; animation: bsfBreathe 3.2s ease-in-out infinite; }
+@keyframes bsfBreathe { 0%, 100% { opacity: 0.6; transform: scale(0.96); } 50% { opacity: 1; transform: scale(1.04); } }
+.bsf-hazard { position: absolute; left: 0; right: 0; bottom: 0; height: 6px; background: repeating-linear-gradient(-45deg, rgba(242, 193, 78, 0.55) 0 8px, transparent 8px 16px); opacity: 0.6; }
+.bsf-rim { position: absolute; inset: 0; border-radius: inherit; box-shadow: inset 0 0 0 1px rgba(63, 242, 198, 0.7), inset 0 0 26px rgba(63, 242, 198, 0.25); animation: bsfRim 3.2s ease-in-out infinite; }
+@keyframes bsfRim { 0%, 100% { opacity: 0.6; } 50% { opacity: 1; } }
+.bsf-scan { background: linear-gradient(transparent, rgba(63, 242, 198, 0.16), transparent); }
+.side.mine.field-bs .zone { background: rgba(6, 30, 44, 0.55); }
+.bsf-label { color: rgba(140, 240, 255, 0.8); text-shadow: 0 0 6px rgba(63, 242, 198, 0.6); }
+@media (prefers-reduced-motion: reduce) { .bsf-nodes circle, .bsf-spin-r, .bsf-breathe, .bsf-rim { animation: none; } }

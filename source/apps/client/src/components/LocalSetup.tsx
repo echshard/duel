@@ -11,6 +11,10 @@ export interface LocalStart {
   /** CPU 대전: CPU가 맡는 자리 */
   cpu?: 0 | 1;
   cpuLevel?: 'easy' | 'normal' | 'hard' | 'expert' | 'master' | 'transcend';
+  /** CPU가 Claude 덱일 때 그 테마 (업적용) */
+  cpuTheme?: string;
+  /** 내 쪽 필드 꾸미기 */
+  myField?: 'normal' | 'bs';
 }
 
 /** 한 화면에서 둘이 번갈아 하는 대전 준비 */
@@ -193,7 +197,7 @@ export function CpuSetup({ state, onStart, busy, myName }: { state: AppState; on
           } catch {
             /* 저장 못 해도 진행 */
           }
-          onStart({ decks: [a, b], names: [myName, 'Claude'], first: who === 'random' ? 'random' : who === 'me' ? 0 : 1, hide: false, cpu: 1, cpuLevel: level });
+          onStart({ decks: [a, b], names: [myName, 'Claude'], first: who === 'random' ? 'random' : who === 'me' ? 0 : 1, hide: false, cpu: 1, cpuLevel: level, cpuTheme: builtin?.theme, myField: state.deckFields?.[a.id] ?? 'normal' });
         }}
       >
         {busy ? '엔진 불러오는 중…' : '대전 시작'}

@@ -33,6 +33,8 @@ export interface LocalOptions {
   /** CPU가 맡는 자리 (없으면 둘 다 사람) */
   cpu?: Seat;
   cpuLevel?: BotLevel;
+  /** 업적: 초월 + 선공 무작위로 이 Claude 덱을 이기면 기록 */
+  achievementTheme?: string;
   /** 리플레이 재생용 (내부) */
   setup?: [import('@core-duel/engine').SeatSetup, import('@core-duel/engine').SeatSetup];
   replay?: import('@core-duel/engine').ReplayEntry[];
@@ -118,6 +120,7 @@ export async function createLocalDuel(opts: LocalOptions): Promise<DuelControlle
     if (session.ended && !saved) {
       saved = true;
       const r = session.duelResult;
+      if (opts.achievementTheme && cpu !== undefined && r?.winner === human) void import('../achievements').then((m) => m.recordTranscendWin(opts.achievementTheme!));
       saveReplay({
         id: `r${Date.now()}`,
         created: Date.now(),

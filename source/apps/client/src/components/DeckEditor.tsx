@@ -33,6 +33,8 @@ interface Props {
   onBack: () => void;
 }
 
+import { hasBsField } from '../achievements';
+
 type Dialog = null | 'export' | 'import' | 'delete' | 'rename';
 
 export function DeckEditor({ state, actions, toast, deckId, onBack }: Props) {
@@ -58,6 +60,7 @@ export function DeckEditor({ state, actions, toast, deckId, onBack }: Props) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [deck?.id, sortMode]);
 
+  const [bsUnlocked] = useState(hasBsField);
   const validation = useMemo(() => (deck ? validateDeck(deck, CARDS_BY_ID, BANLIST) : null), [deck]);
   const flagged = useMemo(() => new Set(validation?.issues.map((i) => i.cardId).filter((x): x is number => x != null)), [validation]);
 
@@ -219,6 +222,22 @@ export function DeckEditor({ state, actions, toast, deckId, onBack }: Props) {
             <span aria-hidden="true">✎</span>
           </button>
           <span className={validation.ok ? 'ed-state ok' : 'ed-state bad'}>{validation.ok ? '대전 가능' : `고칠 곳 ${validation.issues.length}개`}</span>
+          <div className="seg field-seg" role="group" aria-label="내 필드">
+            <span>필드</span>
+            <button type="button" className={(state.deckFields?.[deck.id] ?? 'normal') === 'normal' ? 'on' : ''} aria-pressed={(state.deckFields?.[deck.id] ?? 'normal') === 'normal'} onClick={() => actions.setDeckField(deck.id, 'normal')}>
+              일반 필드
+            </button>
+            <button
+              type="button"
+              className={state.deckFields?.[deck.id] === 'bs' ? 'on' : ''}
+              aria-pressed={state.deckFields?.[deck.id] === 'bs'}
+              disabled={!bsUnlocked}
+              title={bsUnlocked ? '대전에서 내 쪽 필드를 바이오 코어 연구소로 꾸며요' : '업적: 선공 「무작위」로 초월 CPU의 BS·DH·확격보 덱을 각각 한 번씩 이기면 열려요'}
+              onClick={() => actions.setDeckField(deck.id, 'bs')}
+            >
+              {bsUnlocked ? 'BS 필드' : 'BS 필드 🔒'}
+            </button>
+          </div>
           <div className="deck-actions">
             <div className="seg" role="group" aria-label="정렬">
               <span>정렬</span>

@@ -41,6 +41,21 @@ function Shell() {
   const deckSync = useDeckSync({ decks: state.decks, replaceDecks: actions.replaceDecks, serverUrl: online.serverUrl, token: online.token, userId: online.user?.id ?? null });
   // 공유 링크(#deck=…)로 들어오면 덱 화면에서 불러오기 창을 연다
   const [sharedDeck, setSharedDeck] = useState<string | null>(SHARED_DECK);
+  // 대전에서 내 쪽 필드 꾸미기
+  const [duelField, setDuelField] = useState<"normal" | "bs">("normal");
+  // 업적 알림
+  useEffect(() => {
+    const on = (e: Event) => {
+      const d = (e as CustomEvent<{ theme: string; unlocked: boolean }>).detail;
+      void import("./achievements").then((m) => {
+        const a = m.loadAchievements();
+        const n = m.TRANSCEND_THEMES.filter((t) => a.transcendWins[t]).length;
+        toast(d.unlocked ? "업적 달성! 「BS 필드」를 얻었어요. 덱 편집에서 고를 수 있어요." : `초월 ${d.theme} 덱 승리! 업적까지 ${n}/3`);
+      });
+    };
+    window.addEventListener("core-duel:achievement", on);
+    return () => window.removeEventListener("core-duel:achievement", on);
+  });
   const [screen, setScreen] = useState<Screen>(() => (sharedDeck ? "decks" : "lobby"));
   const [editId, setEditId] = useState<string | null>(null);
   const editDeck = (id: string | null) => {
@@ -75,7 +90,10 @@ function Shell() {
         hide: s.hide,
         cpu: s.cpu,
         cpuLevel: s.cpuLevel,
+        // 업적: 선공 「무작위」 + 초월 + Claude 덱
+        achievementTheme: s.cpu !== undefined && s.cpuLevel === 'transcend' && s.first === 'random' ? s.cpuTheme : undefined,
       });
+      setDuelField(s.myField ?? 'normal');
       setDuel(ctl);
       setScreen("duel");
     } catch (e) {
@@ -123,6 +141,7 @@ function Shell() {
   };
 
   const startOnline = (ctl: DuelController) => {
+    setDuelField(state.selectedDeckId ? state.deckFields?.[state.selectedDeckId] ?? 'normal' : 'normal');
     setDuel(ctl);
     setScreen("duel");
   };
@@ -212,6 +231,7 @@ function Shell() {
           autoPlace={!!state.settings.autoPlace}
           chainMode={state.settings.chainMode}
           onChainMode={(m) => actions.updateSettings({ chainMode: m })}
+          myField={replayCtl || tutSel ? 'normal' : duelField}
         />
       )}
       {screen !== "duel" && <PreDuelOverlay />}
