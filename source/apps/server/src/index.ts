@@ -7,7 +7,7 @@ import { WebSocketServer, type WebSocket } from 'ws';
 import cardsJson from '@core-duel/cards/cards.json' with { type: 'json' };
 import { loadCore, type Seat } from '@core-duel/engine';
 import { makeNodeScriptReader } from '@core-duel/engine/node';
-import type { ClientMsg, PublicUser, ServerMsg } from '@core-duel/engine/online';
+import type { ClientMsg, FieldSkin, PublicUser, ServerMsg } from '@core-duel/engine/online';
 import { type Banlist, type Card, validateDeck } from '@core-duel/shared';
 import { Db, type StoredDeck, type StoredProfile } from './db';
 import { Backup, readSnapshot } from './backup';
@@ -157,7 +157,7 @@ const server = createServer(async (req, res) => {
     return res.end();
   }
   try {
-    if (url === '/api/health') return json(res, 200, { ok: true, online: onlineCount(), profile: true });
+    if (url === '/api/health') return json(res, 200, { ok: true, online: onlineCount(), profile: true, fields: true });
     if (url === '/api/presence' && req.method === 'POST') {
       const b = (await readBody(req)) as { id?: string; leave?: boolean };
       const id = String(b.id ?? '');
@@ -230,6 +230,7 @@ interface Conn {
   queuedAt: number | null;
   roomCode: string | null;
   deck: StoredDeck | null;
+  field: FieldSkin;
   msgTimes: number[];
   /** 마지막으로 무엇이든 받은 시각. 오래 조용하면 끊긴 것으로 본다 (휴대폰이 잠들면 소켓이 반쯤 열린 채 남는다) */
   seen: number;
@@ -247,6 +248,11 @@ const sender = (userId: number) => (m: ServerMsg) => {
   if (c) send(c, m);
 };
 const activeMatchOf = (userId: number) => [...matches].find((m) => m.phase !== 'ended' && m.seatOf(userId) !== null) ?? null;
+
+/** 고른 필드: BS 필드는 계정에 업적이 있을 때만 */
+function pickField(c: Conn, field: unknown): FieldSkin {
+  return field === 'bs' && db.getProfile(c.user.id).achievements.bsField ? 'bs' : 'normal';
+}
 
 function pickDeck(c: Conn, deckId: string): StoredDeck | string {
   const d = db.getDeck(c.user.id, deckId);
@@ -271,8 +277,8 @@ function createMatch(ranked: boolean, a: Conn, b: Conn) {
   const m: Match = new Match(
     ranked,
     [
-      { user: a.user, deck: { main: a.deck!.main, extra: a.deck!.extra }, chainMode: 'when-possible', send: sender(a.user.id) },
-      { user: b.user, deck: { main: b.deck!.main, extra: b.deck!.extra }, chainMode: 'when-possible', send: sender(b.user.id) },
+      { user: a.user, deck: { main: a.deck!.main, extra: a.deck!.extra }, chainMode: 'when-possible', field: a.field, send: sender(a.user.id) },
+      { user: b.user, deck: { main: b.deck!.main, extra: b.deck!.extra }, chainMode: 'when-possible', field: b.field, send: sender(b.user.id) },
     ],
     {
       core,
@@ -354,7 +360,7 @@ wss.on('connection', (ws, req) => {
     leaveWaiting(old);
     old.ws.close(4000, 'replaced');
   }
-  const c: Conn = { ws, user, match: null, queuedAt: null, roomCode: null, deck: null, msgTimes: [], seen: Date.now() };
+  const c: Conn = { ws, user, match: null, queuedAt: null, roomCode: null, deck: null, field: 'normal', msgTimes: [], seen: Date.now() };
   conns.set(user.id, c);
   send(c, { t: 'hello', user });
 
@@ -410,6 +416,7 @@ function handle(c: Conn, msg: ClientMsg) {
       if (typeof d === 'string') return send(c, { t: 'error', message: d });
       leaveWaiting(c);
       c.deck = d;
+      c.field = pickField(c, msg.field);
       c.queuedAt = Date.now();
       queue.add(c);
       return send(c, { t: 'queue.waiting', since: c.queuedAt });
@@ -423,6 +430,7 @@ function handle(c: Conn, msg: ClientMsg) {
       if (typeof d === 'string') return send(c, { t: 'error', message: d });
       leaveWaiting(c);
       c.deck = d;
+      c.field = pickField(c, msg.field);
       let code: string;
       do code = String(Math.floor(100000 + Math.random() * 900000));
       while (rooms.has(code));
@@ -447,6 +455,7 @@ function handle(c: Conn, msg: ClientMsg) {
       if (typeof d === 'string') return send(c, { t: 'error', message: d });
       leaveWaiting(c);
       c.deck = d;
+      c.field = pickField(c, msg.field);
       return createMatch(false, host, c);
     }
     case 'room.leave':

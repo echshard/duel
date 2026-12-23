@@ -3,6 +3,8 @@ import type { Answer, DuelResult, Seat, SeatState } from './protocol';
 
 export type ChainMode = 'auto' | 'when-possible' | 'always';
 export type Hand = 'rock' | 'paper' | 'scissors';
+/** 필드 꾸미기 (BS 필드는 업적 보상, 서버가 계정 업적을 확인한다) */
+export type FieldSkin = 'normal' | 'bs';
 
 export interface PublicUser {
   id: number;
@@ -13,10 +15,10 @@ export interface PublicUser {
 }
 
 export type ClientMsg =
-  | { t: 'queue.join'; deckId: string }
+  | { t: 'queue.join'; deckId: string; field?: FieldSkin }
   | { t: 'queue.leave' }
-  | { t: 'room.create'; deckId: string }
-  | { t: 'room.join'; code: string; deckId: string }
+  | { t: 'room.create'; deckId: string; field?: FieldSkin }
+  | { t: 'room.join'; code: string; deckId: string; field?: FieldSkin }
   | { t: 'room.leave' }
   | { t: 'rps'; hand: Hand }
   | { t: 'first'; goFirst: boolean }
@@ -67,6 +69,8 @@ export type ServerMsg =
       t: 'duel.state';
       seat: Seat;
       names: [string, string];
+      /** 자리별 필드 꾸미기 */
+      fields?: [FieldSkin, FieldSkin];
       state: SeatState;
       deadline: number | null;
       serverNow: number;

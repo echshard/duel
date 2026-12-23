@@ -1,5 +1,5 @@
 import type { Answer, Seat, SeatState } from '@core-duel/engine/protocol';
-import type { ChainMode, ChatLine } from '@core-duel/engine/online';
+import type { ChainMode, ChatLine, FieldSkin } from '@core-duel/engine/online';
 
 /** 듀얼 화면이 보는 상태. 로컬(한 화면 2인)과 온라인이 같은 형식 */
 export interface ControllerState {
@@ -7,6 +7,8 @@ export interface ControllerState {
   /** 지금 화면에 보여 줄 자리 */
   seat: Seat;
   names: [string, string];
+  /** 온라인: 자리별 필드 꾸미기 (서버가 확인한 값) */
+  fields?: [FieldSkin, FieldSkin];
   st: SeatState | null;
   /** 로컬: 다음 사람에게 화면을 넘기기 전 가림막 */
   cover: { nextSeat: Seat } | null;

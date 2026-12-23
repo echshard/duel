@@ -224,7 +224,7 @@ export function Lobby({ state, actions, goEdit, goDecks, goHelp, goGuide, goBan,
             <button type="button" className="sheet-x" onClick={() => setSheet(null)}>
               닫기
             </button>
-            {sheet === 'online' && <OnlinePanel deck={deck} decks={state.decks} canPlay={canPlay} />}
+            {sheet === 'online' && <OnlinePanel deck={deck} decks={state.decks} canPlay={canPlay} field={deck ? state.deckFields?.[deck.id] : undefined} />}
             {sheet === 'local' && <LocalSetup state={state} onStart={onLocal} busy={localBusy} />}
             {sheet === 'cpu' && <CpuSetup state={state} onStart={onLocal} busy={localBusy} myName={online.user?.name ?? '나'} />}
             {sheet === 'deck' && (

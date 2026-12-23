@@ -1,6 +1,6 @@
 // 온라인 대전: 서버 주소, 로그인, 매칭, 가위바위보, 듀얼 컨트롤러
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import type { ClientMsg, Hand, OpponentInfo, PublicUser, ServerMsg } from '@core-duel/engine/online';
+import type { ClientMsg, FieldSkin, Hand, OpponentInfo, PublicUser, ServerMsg } from '@core-duel/engine/online';
 import type { Answer } from '@core-duel/engine/protocol';
 import type { Deck } from '@core-duel/shared';
 import type { ControllerState, DuelController } from '../duel/controller';
@@ -36,10 +36,10 @@ export interface OnlineApi extends OnlineState {
   setServerUrl(url: string): void;
   auth(mode: 'login' | 'register', name: string, password: string): Promise<string | null>;
   logout(): void;
-  queueJoin(deckId: string, decks: Deck[]): Promise<void>;
+  queueJoin(deckId: string, decks: Deck[], field?: FieldSkin): Promise<void>;
   queueLeave(): void;
-  roomCreate(deckId: string, decks: Deck[]): Promise<void>;
-  roomJoin(code: string, deckId: string, decks: Deck[]): Promise<void>;
+  roomCreate(deckId: string, decks: Deck[], field?: FieldSkin): Promise<void>;
+  roomJoin(code: string, deckId: string, decks: Deck[], field?: FieldSkin): Promise<void>;
   roomLeave(): void;
   pickRps(hand: Hand): void;
   chooseFirst(goFirst: boolean): void;
@@ -189,6 +189,7 @@ export function OnlineProvider({ children }: { children: ReactNode }) {
           d.patch({
             seat: m.seat,
             names: m.names,
+            fields: m.fields,
             st: m.state,
             deadline: m.deadline === null ? null : m.deadline + skew,
             clock: m.clock ? { ...m.clock, at: Date.now() } : null,
@@ -392,10 +393,10 @@ export function OnlineProvider({ children }: { children: ReactNode }) {
       ws.current?.close();
       setS((x) => ({ ...x, token: null, user: null, conn: 'off', queueSince: null, roomCode: null }));
     },
-    queueJoin: (deckId, decks) => withDecks(decks, { t: 'queue.join', deckId }),
+    queueJoin: (deckId, decks, field) => withDecks(decks, { t: 'queue.join', deckId, field }),
     queueLeave: () => send({ t: 'queue.leave' }),
-    roomCreate: (deckId, decks) => withDecks(decks, { t: 'room.create', deckId }),
-    roomJoin: (code, deckId, decks) => withDecks(decks, { t: 'room.join', code, deckId }),
+    roomCreate: (deckId, decks, field) => withDecks(decks, { t: 'room.create', deckId, field }),
+    roomJoin: (code, deckId, decks, field) => withDecks(decks, { t: 'room.join', code, deckId, field }),
     roomLeave: () => send({ t: 'room.leave' }),
     pickRps(hand) {
       send({ t: 'rps', hand });

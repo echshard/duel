@@ -1,7 +1,7 @@
 // 한 판의 대전: 가위바위보 → 선후공 선택 → 듀얼 → 결과. 서버 권위로 진행한다.
 import { DuelSession, type OcgCoreSync, type Seat } from '@core-duel/engine';
 import type { Answer, Prompt } from '@core-duel/engine/protocol';
-import { CHAT_MAX, type ChainMode, type ChatLine, type DuelClock, type Hand, type PublicUser, type ServerMsg } from '@core-duel/engine/online';
+import { CHAT_MAX, type ChainMode, type ChatLine, type DuelClock, type FieldSkin, type Hand, type PublicUser, type ServerMsg } from '@core-duel/engine/online';
 import type { Card } from '@core-duel/shared';
 
 export interface Timers {
@@ -21,6 +21,7 @@ export interface MatchPlayer {
   user: PublicUser;
   deck: { main: number[]; extra: number[] };
   chainMode: ChainMode;
+  field?: FieldSkin;
   send: ((m: ServerMsg) => void) | null;
 }
 
@@ -236,7 +237,7 @@ export class Match {
     const st = this.session.stateFor(seat);
     const clock = this.clockView();
     const deadline = clock.running === null ? null : Date.now() + (clock.wait ?? 0) + clock.left[clock.running];
-    this.send(seat, { t: 'duel.state', seat, names: this.names(), state: st, deadline, serverNow: Date.now(), clock, away: [...this.awayUntil] });
+    this.send(seat, { t: 'duel.state', seat, names: this.names(), fields: [this.players[0].field ?? 'normal', this.players[1].field ?? 'normal'], state: st, deadline, serverNow: Date.now(), clock, away: [...this.awayUntil] });
   }
 
   // ───── 채팅 ─────

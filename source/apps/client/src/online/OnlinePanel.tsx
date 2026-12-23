@@ -14,7 +14,7 @@ function useNow(active: boolean) {
 }
 
 /** 로비의 온라인 대전 영역: 서버 주소, 로그인, 랭크 매치, 프라이빗 룸 */
-export function OnlinePanel({ deck, decks, canPlay }: { deck: Deck | null; decks: Deck[]; canPlay: boolean }) {
+export function OnlinePanel({ deck, decks, canPlay, field }: { deck: Deck | null; decks: Deck[]; canPlay: boolean; field?: 'normal' | 'bs' }) {
   const o = useOnline();
   const [mode, setMode] = useState<'login' | 'register'>('login');
   const [name, setName] = useState('');
@@ -138,11 +138,11 @@ export function OnlinePanel({ deck, decks, canPlay }: { deck: Deck | null; decks
         </div>
       ) : (
         <>
-          <button type="button" className="play-btn" disabled={!canPlay || o.conn !== 'on'} onClick={() => deck && o.queueJoin(deck.id, decks)}>
+          <button type="button" className="play-btn" disabled={!canPlay || o.conn !== 'on'} onClick={() => deck && o.queueJoin(deck.id, decks, field)}>
             <span className="play-title">랭크 매치</span>
             <span className="play-sub">비슷한 레이팅의 상대와 바로 매칭</span>
           </button>
-          <button type="button" className="play-btn" disabled={!canPlay || o.conn !== 'on'} onClick={() => deck && o.roomCreate(deck.id, decks)}>
+          <button type="button" className="play-btn" disabled={!canPlay || o.conn !== 'on'} onClick={() => deck && o.roomCreate(deck.id, decks, field)}>
             <span className="play-title">프라이빗 룸 만들기</span>
             <span className="play-sub">6자리 코드로 친구와 대전</span>
           </button>
@@ -150,7 +150,7 @@ export function OnlinePanel({ deck, decks, canPlay }: { deck: Deck | null; decks
             className="join-form"
             onSubmit={(e) => {
               e.preventDefault();
-              if (deck) o.roomJoin(code, deck.id, decks);
+              if (deck) o.roomJoin(code, deck.id, decks, field);
             }}
           >
             <label className="form-field">
