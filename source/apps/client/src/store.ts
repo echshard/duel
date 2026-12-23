@@ -20,7 +20,7 @@ export type FieldSkin = 'normal' | 'bs';
 
 export interface AppState {
   decks: Deck[];
-  /** 덱별 내 필드 꾸미기 (덱 동기화와 따로 이 기기에 저장) */
+  /** 덱별 내 필드 꾸미기 (로그인하면 계정에도 저장: online/profileSync.ts) */
   deckFields?: Record<string, FieldSkin>;
   /** 로비에서 대전에 쓸 덱 */
   selectedDeckId: string | null;
@@ -97,9 +97,10 @@ export function useAppState() {
 
   const selectDeck = useCallback((id: string) => setState((s) => ({ ...s, selectedDeckId: id })), []);
   const setDeckField = useCallback((id: string, field: FieldSkin) => setState((s) => ({ ...s, deckFields: { ...s.deckFields, [id]: field } })), []);
+  const replaceDeckFields = useCallback((f: Record<string, FieldSkin>) => setState((s) => ({ ...s, deckFields: f })), []);
   const updateSettings = useCallback((patch: Partial<Settings>) => setState((s) => ({ ...s, settings: { ...s.settings, ...patch } })), []);
 
-  return { state, updateDeck, createDeck, duplicateDeck, deleteDeck, selectDeck, updateSettings, replaceDecks, setDeckField };
+  return { state, updateDeck, createDeck, duplicateDeck, deleteDeck, selectDeck, updateSettings, replaceDecks, setDeckField, replaceDeckFields };
 }
 
 export type AppActions = Omit<ReturnType<typeof useAppState>, 'state'>;

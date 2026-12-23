@@ -19,6 +19,7 @@ import type { DuelController } from "./duel/controller";
 import { DuelScreen } from "./duel/DuelScreen";
 import { OnlineProvider, useOnline } from "./online/OnlineContext";
 import { useDeckSync } from "./online/deckSync";
+import { useProfileSync } from "./online/profileSync";
 import { PreDuelOverlay } from "./online/OnlinePanel";
 
 // 공유 링크로 들어왔으면 시작할 때 한 번만 읽는다
@@ -39,6 +40,7 @@ function Shell() {
   const online = useOnline();
   // 로그인하면 덱을 계정에 저장·불러오기
   const deckSync = useDeckSync({ decks: state.decks, replaceDecks: actions.replaceDecks, serverUrl: online.serverUrl, token: online.token, userId: online.user?.id ?? null });
+  useProfileSync({ deckFields: state.deckFields, replaceDeckFields: actions.replaceDeckFields, serverUrl: online.serverUrl, token: online.token, userId: online.user?.id ?? null });
   // 공유 링크(#deck=…)로 들어오면 덱 화면에서 불러오기 창을 연다
   const [sharedDeck, setSharedDeck] = useState<string | null>(SHARED_DECK);
   // 대전에서 내 쪽 필드 꾸미기

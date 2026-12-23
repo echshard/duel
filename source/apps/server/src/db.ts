@@ -12,6 +12,12 @@ export interface StoredDeck {
   updatedAt: number;
 }
 
+/** 계정에 붙는 꾸미기·업적 (덱과 따로 저장) */
+export interface StoredProfile {
+  achievements: { transcendWins: Record<string, number>; bsField?: number };
+  deckFields: Record<string, 'normal' | 'bs'>;
+}
+
 export class Db {
   private db: DatabaseSync;
   /** 쓰기가 있을 때마다 불린다 (외부 보관용) */
@@ -51,6 +57,11 @@ export class Db {
         extra TEXT NOT NULL,
         updated INTEGER NOT NULL,
         PRIMARY KEY (user_id, id)
+      );
+      CREATE TABLE IF NOT EXISTS profiles (
+        user_id INTEGER PRIMARY KEY,
+        data TEXT NOT NULL,
+        updated INTEGER NOT NULL
       );
       CREATE TABLE IF NOT EXISTS matches (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -139,6 +150,26 @@ export class Db {
       this.db.exec('ROLLBACK');
       throw e;
     }
+  }
+
+  // ───── 업적·필드 ─────
+  getProfile(userId: number): StoredProfile {
+    const row = this.db.prepare('SELECT data FROM profiles WHERE user_id = ?').get(userId) as { data: string } | undefined;
+    if (row) {
+      try {
+        const p = JSON.parse(row.data) as StoredProfile;
+        return { achievements: { transcendWins: p.achievements?.transcendWins ?? {}, bsField: p.achievements?.bsField }, deckFields: p.deckFields ?? {} };
+      } catch {
+        /* 깨진 값은 처음부터 */
+      }
+    }
+    return { achievements: { transcendWins: {} }, deckFields: {} };
+  }
+  setProfile(userId: number, p: StoredProfile): void {
+    this.db
+      .prepare('INSERT INTO profiles (user_id, data, updated) VALUES (?, ?, ?) ON CONFLICT(user_id) DO UPDATE SET data = excluded.data, updated = excluded.updated')
+      .run(userId, JSON.stringify(p), Date.now());
+    this.wrote();
   }
 
   // ───── 전적 ─────

@@ -33,7 +33,7 @@ interface Props {
   onBack: () => void;
 }
 
-import { hasBsField } from '../achievements';
+import { useBsField } from '../achievements';
 
 type Dialog = null | 'export' | 'import' | 'delete' | 'rename';
 
@@ -60,7 +60,7 @@ export function DeckEditor({ state, actions, toast, deckId, onBack }: Props) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [deck?.id, sortMode]);
 
-  const [bsUnlocked] = useState(hasBsField);
+  const bsUnlocked = useBsField();
   const validation = useMemo(() => (deck ? validateDeck(deck, CARDS_BY_ID, BANLIST) : null), [deck]);
   const flagged = useMemo(() => new Set(validation?.issues.map((i) => i.cardId).filter((x): x is number => x != null)), [validation]);
 

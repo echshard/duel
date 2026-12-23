@@ -9,7 +9,7 @@ import { loadCore, type Seat } from '@core-duel/engine';
 import { makeNodeScriptReader } from '@core-duel/engine/node';
 import type { ClientMsg, PublicUser, ServerMsg } from '@core-duel/engine/online';
 import { type Banlist, type Card, validateDeck } from '@core-duel/shared';
-import { Db, type StoredDeck } from './db';
+import { Db, type StoredDeck, type StoredProfile } from './db';
 import { Backup, readSnapshot } from './backup';
 import { Match, type Timers } from './match';
 
@@ -86,6 +86,38 @@ const tokenOf = (req: IncomingMessage) => (req.headers.authorization ?? '').repl
 
 const NAME_RE = /^[\p{L}\p{N}_-]{2,12}$/u;
 
+const ACH_THEMES = ['BS', 'DH', '확격보'];
+/**
+ * 계정의 업적·필드 갱신. 업적은 합치기만 한다 (한번 깬 건 사라지지 않음).
+ * BS 필드는 업적 세 개를 다 깼을 때만 고를 수 있다.
+ */
+function mergeProfile(cur: StoredProfile, input: unknown): StoredProfile | null {
+  if (!input || typeof input !== 'object') return null;
+  const b = input as { achievements?: { transcendWins?: unknown }; deckFields?: unknown };
+  const wins: Record<string, number> = { ...cur.achievements.transcendWins };
+  const tw = b.achievements?.transcendWins;
+  if (tw && typeof tw === 'object') {
+    for (const t of ACH_THEMES) {
+      const v = (tw as Record<string, unknown>)[t];
+      if (typeof v === 'number' && Number.isFinite(v) && v > 0 && !wins[t]) wins[t] = Math.min(Math.floor(v), Date.now());
+    }
+  }
+  const bsField = cur.achievements.bsField ?? (ACH_THEMES.every((t) => wins[t]) ? Date.now() : undefined);
+  let deckFields = cur.deckFields;
+  if (b.deckFields !== undefined) {
+    if (!b.deckFields || typeof b.deckFields !== 'object') return null;
+    const entries = Object.entries(b.deckFields as Record<string, unknown>);
+    if (entries.length > 100) return null;
+    deckFields = {};
+    for (const [id, f] of entries) {
+      if (typeof id !== 'string' || id.length > 64) return null;
+      if (f !== 'normal' && f !== 'bs') return null;
+      deckFields[id] = f === 'bs' && !bsField ? 'normal' : f;
+    }
+  }
+  return { achievements: { transcendWins: wins, ...(bsField ? { bsField } : {}) }, deckFields };
+}
+
 function sanitizeDecks(input: unknown): StoredDeck[] | null {
   if (!Array.isArray(input) || input.length > 50) return null;
   const out: StoredDeck[] = [];
@@ -125,7 +157,7 @@ const server = createServer(async (req, res) => {
     return res.end();
   }
   try {
-    if (url === '/api/health') return json(res, 200, { ok: true, online: onlineCount() });
+    if (url === '/api/health') return json(res, 200, { ok: true, online: onlineCount(), profile: true });
     if (url === '/api/presence' && req.method === 'POST') {
       const b = (await readBody(req)) as { id?: string; leave?: boolean };
       const id = String(b.id ?? '');
@@ -166,6 +198,13 @@ const server = createServer(async (req, res) => {
         if (!decks) return json(res, 400, { error: '덱 형식이 올바르지 않습니다.' });
         db.replaceDecks(user.id, decks);
         return json(res, 200, { ok: true });
+      }
+      if (url === '/api/profile' && req.method === 'GET') return json(res, 200, { profile: db.getProfile(user.id) });
+      if (url === '/api/profile' && req.method === 'PUT') {
+        const next = mergeProfile(db.getProfile(user.id), await readBody(req));
+        if (!next) return json(res, 400, { error: '형식이 올바르지 않습니다.' });
+        db.setProfile(user.id, next);
+        return json(res, 200, { profile: next });
       }
       if (url === '/api/matches') return json(res, 200, { matches: db.recentMatches(user.id) });
       const rm = /^\/api\/matches\/(\d+)\/replay$/.exec(url);

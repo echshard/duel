@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import type { Seat } from '@core-duel/engine';
 import { useOnline } from '../online/OnlineContext';
 import { deleteReplay, listReplays, type ReplayRecord } from '../replay/store';
-import { loadAchievements, TRANSCEND_THEMES } from '../achievements';
+import { useAchievements, TRANSCEND_THEMES } from '../achievements';
 import './decks.css';
 import './help.css';
 
@@ -64,6 +64,7 @@ export function Records({ onBack, onWatch }: { onBack: () => void; onWatch: (r: 
   };
 
   const u = online.user;
+  const ach = useAchievements();
   return (
     <div className="records dk">
       <header className="dl-top">
@@ -77,7 +78,7 @@ export function Records({ onBack, onWatch }: { onBack: () => void; onWatch: (r: 
         <section className="bl-group rc-ach">
           <h2>업적</h2>
           {(() => {
-            const a = loadAchievements();
+            const a = ach;
             const done = TRANSCEND_THEMES.filter((t) => a.transcendWins[t]).length;
             return (
               <div className={`ach${a.bsField ? ' done' : ''}`}>
@@ -95,6 +96,7 @@ export function Records({ onBack, onWatch }: { onBack: () => void; onWatch: (r: 
                   <em>{done}/3</em>
                 </div>
                 {a.bsField && <p className="ach-note">덱 편집 화면 위쪽 「필드」에서 BS 필드를 고를 수 있어요.</p>}
+                <p className="ach-note">{u ? '계정에 저장돼서 다른 기기에서 로그인해도 이어져요.' : '로그인하면 계정에 저장돼서 다른 기기에서도 이어져요.'}</p>
               </div>
             );
           })()}
