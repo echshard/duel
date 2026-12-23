@@ -155,7 +155,7 @@ h1, h2, h3, p { margin: 0; }
 .tray-card { display: block; width: 100%; border: 0; padding: 0; background: none; border-radius: 5px; }
 .tray-card:hover .mini { transform: translateY(-2px); box-shadow: 0 4px 10px rgba(0, 0, 0, 0.45); }
 
-.mini { --fk: var(--fk-effect); aspect-ratio: 59 / 86; background: var(--fk); border-radius: 5px; padding: 3px; display: flex; flex-direction: column; gap: 3px; transition: transform 0.1s, box-shadow 0.1s; box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.3); }
+.mini { position: relative; --fk: var(--fk-effect); aspect-ratio: 59 / 86; background: var(--fk); border-radius: 5px; padding: 3px; display: flex; flex-direction: column; gap: 3px; transition: transform 0.1s, box-shadow 0.1s; box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.3); }
 .mini.pend { background: linear-gradient(var(--fk) 0 55%, var(--fk-spell) 55% 100%); }
 .mini.flagged { box-shadow: 0 0 0 2px #ff6b5f; }
 .mini.unknown { display: grid; place-items: center; background: #555; color: #fff; }

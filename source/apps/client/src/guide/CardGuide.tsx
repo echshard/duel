@@ -4,7 +4,7 @@ import { CARDS } from '../data';
 import { CardDetail } from '../components/CardDetail';
 import { MiniCard } from '../components/CardFrame';
 import { GUIDE, trapsFor, type Fetch } from './cardGuide';
-import { effectInfo, fillByKind, howTo } from './effectInfo';
+import { effectInfo, fillByKind, howTo, originalEffect } from './effectInfo';
 import '../components/decks.css';
 import './guide.css';
 
@@ -43,14 +43,14 @@ function fetchersOf(card: Card): { from: Card; f: Fetch }[] {
 /** 효과 번호 (①, 펜듈럼 ① …). 마우스를 올리거나 누르면 그 효과 설명이 뜬다 */
 function EffBadge({ card, eff }: { card: Card; eff: string }) {
   const base = eff.replace(/\s*\(.*\)$/, '');
-  const text = GUIDE[card.name]?.easy.find(([n]) => n === base)?.[1];
+  const text = originalEffect(card, base);
   return (
     <span className="cg-eff" tabIndex={text ? 0 : -1}>
       <span className="cg-n">{eff}</span>
       {text && (
         <span className="cg-tip" role="tooltip">
           <b>
-            {card.name} {base}
+            {card.name} {base} 원문
           </b>
           {text}
         </span>
@@ -165,7 +165,7 @@ export function CardGuide({ onBack, onLesson }: { onBack: () => void; onLesson?:
                   const fw = g.fetch?.find((f) => f.eff === n || f.eff.startsWith(n + ' '))?.what;
                   return (
                     <li key={i}>
-                      <span className="cg-n">{n}</span>
+                      <EffBadge card={sel} eff={n} />
                       <div>
                         <p className="cg-easy-t">{t}</p>
                         {info && (

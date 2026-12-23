@@ -192,3 +192,41 @@ export function howTo(card: Card, label: string, info: EffectInfo, fetchWhat?: s
   if (fetchWhat) parts.push(`그다음 가져올 카드(${fetchWhat})를 골라요.`);
   return parts.join(' ');
 }
+
+/** 카드 원문에서 그 번호 효과의 문장 (가이드 번호: '①', '펜듈럼 ①', '소환', '발동', 확격보하라의 '2장' 등) */
+export function originalEffect(card: Card, label: string): string | undefined {
+  const t = card.texts as Record<string, string | null | undefined>;
+  const pend = label.startsWith('펜듈럼');
+  const text = pend ? t.pendulum : t.monster ?? t.effect;
+  if (!text) return undefined;
+  const lines = text.split('\n').map((l) => l.trim()).filter(Boolean);
+  const n = pend ? label.replace('펜듈럼', '').trim() : label;
+  if (label === '소환') {
+    const pre = lines.filter((l) => !MARK.includes(l[0]) && !/^이 카드명의/.test(l)).filter((_, i, a) => a.indexOf(_) === i);
+    const head = [] as string[];
+    for (const l of lines) {
+      if (MARK.includes(l[0]) || /^이 카드명의 [①-⑥]/.test(l)) break;
+      head.push(l);
+    }
+    void pre;
+    const out = head.join('\n');
+    return [card.materials ? `소재: ${card.materials.replace(/^(융합 )?소재:\s*/, '')}` : '', out].filter(Boolean).join('\n') || undefined;
+  }
+  if (label === '발동') return lines.filter((l) => /^이 카드명의 카드는/.test(l)).join('\n') || undefined;
+  if (!MARK.includes(n[0])) {
+    // 번호 없는 이름(예: '2장')은 그 줄을 찾는다
+    return lines.find((l) => l.includes(`-${label}`) || l.startsWith(label)) ?? lines.find((l) => l.startsWith('①'));
+  }
+  const out: string[] = [];
+  for (const l of lines) {
+    if (MARK.includes(l[0])) {
+      if (out.length) break;
+      if (l[0] === n[0]) out.push(l);
+    } else if (out.length && /^[-●]/.test(l)) out.push(l);
+  }
+  if (!out.length && n === '①') {
+    const body = lines.filter((l) => !/^이 카드명의/.test(l));
+    return body.join('\n') || undefined;
+  }
+  return out.join('\n') || undefined;
+}
