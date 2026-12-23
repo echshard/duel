@@ -123,7 +123,7 @@ export const GUIDE: Record<string, GuideEntry> = {
     ],
     fetch: [
       { eff: '①', from: '패', how: '의식 소환', what: '스카이블루 • BC', pick: named('스카이블루 • BC'), note: '덱의 BC는 안 돼요. 미리 패로 가져와 두세요.' },
-      { eff: '②', from: '묘지', how: '장착', what: '"코어" 몬스터', pick: (c) => mon(c) && CORE(c) && c.name !== '바이오 코어 ADH', note: '제외한 이 카드는 빼고 골라요. 묘지의 다른 BC도 장착할 수 있어요.' },
+      { eff: '②', from: '묘지', how: '장착', what: '"코어" 몬스터', pick: (c) => mon(c) && CORE(c), note: '대가로 제외한 이 카드만 빼고 골라요. 묘지에 다른 ADH나 BC가 있으면 그것도 "코어" 몬스터라 장착할 수 있어요.' },
     ],
   },
   '바이오 코어 A': {
