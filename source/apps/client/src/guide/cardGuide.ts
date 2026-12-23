@@ -96,7 +96,7 @@ export const GUIDE: Record<string, GuideEntry> = {
     ],
     fetch: [
       { eff: '펜듈럼 ①', from: '덱 · 묘지', how: '특수 소환', what: '"코어" 몬스터', pick: (c) => main(c) && mon(c) && CORE(c) && !ritual(c) },
-      { eff: '②', from: '묘지', how: '장착', what: '"코어" 몬스터', pick: (c) => mon(c) && CORE(c) && !ritual(c) },
+      { eff: '②', from: '묘지', how: '장착', what: '"코어" 몬스터', pick: (c) => mon(c) && CORE(c), note: '묘지의 다른 스카이블루 • BC도 "코어" 몬스터라서 장착할 수 있어요.' },
     ],
     tips: ['장착한 A·D·H·ADH는 상대 턴에 튀어나와 방해해요. 각 카드의 "장착되어 있을 때" 효과를 보세요.'],
   },
@@ -123,7 +123,7 @@ export const GUIDE: Record<string, GuideEntry> = {
     ],
     fetch: [
       { eff: '①', from: '패', how: '의식 소환', what: '스카이블루 • BC', pick: named('스카이블루 • BC'), note: '덱의 BC는 안 돼요. 미리 패로 가져와 두세요.' },
-      { eff: '②', from: '묘지', how: '장착', what: '"코어" 몬스터', pick: (c) => mon(c) && CORE(c) && !ritual(c) && c.name !== '바이오 코어 ADH' },
+      { eff: '②', from: '묘지', how: '장착', what: '"코어" 몬스터', pick: (c) => mon(c) && CORE(c) && c.name !== '바이오 코어 ADH', note: '제외한 이 카드는 빼고 골라요. 묘지의 다른 BC도 장착할 수 있어요.' },
     ],
   },
   '바이오 코어 A': {
@@ -292,7 +292,7 @@ export const GUIDE: Record<string, GuideEntry> = {
       ['발동', '이 이름의 카드는 1턴에 1장만 발동할 수 있어요. 속공 마법이라 상대 턴에도 쓸 수 있어요 (세트해 둔 경우).'],
       ['①', '내 필드에 DH 몬스터가 있으면 둘 중 하나: 상대의 앞면 카드 1장의 효과를 그 턴 동안 무효, 또는 내 묘지의 DH 몬스터 1장을 패로.'],
     ],
-    fetch: [{ eff: '①', from: '묘지', how: '패에 넣기', what: '"DH" 몬스터', pick: (c) => mon(c) && DH(c) && main(c) }],
+    fetch: [{ eff: '①', from: '묘지', how: '패에 넣기', what: '"DH" 몬스터', pick: (c) => mon(c) && DH(c), note: '융합·링크 몬스터를 고르면 엑스트라 덱으로 돌아가요.' }],
   },
   'DH 리본': {
     role: '소생',
@@ -354,7 +354,7 @@ export const GUIDE: Record<string, GuideEntry> = {
     ],
     fetch: [
       { eff: '펜듈럼 ①', from: '덱', how: '패에 넣기', what: '"확격보" 펜듈럼 몬스터', pick: (c) => main(c) && pend(c) && HGB(c), note: '패 대신 엑스트라 덱에 앞면으로 둘 수도 있어요.' },
-      { eff: '②', from: '묘지', how: '특수 소환', what: '레벨이 있는 "확격보" 몬스터', pick: (c) => leveled(c) && HGB(c) && c.name !== '플라워캣 · 확격보' },
+      { eff: '②', from: '묘지', how: '특수 소환', what: '이 카드 말고, 레벨이 있는 "확격보" 몬스터', pick: (c) => leveled(c) && HGB(c), note: '묘지의 다른 플라워캣 · 확격보도 돼요. 엑시즈·링크 몬스터는 레벨이 없어서 안 돼요.' },
       { eff: '③', from: '덱', how: '패에 넣기', what: '"확격보" 마법·함정', pick: (c) => main(c) && HGB(c) && (spell(c) || trap(c)) },
     ],
   },
@@ -417,11 +417,11 @@ export const GUIDE: Record<string, GuideEntry> = {
     role: '전개 (함정)',
     line: '묘지의 몬스터를 레벨을 맞춰 되살리고, 바로 엑시즈 소환까지 해요.',
     easy: [
-      ['①', '내 필드의 카드 1장을 제외하고, 내 묘지의 몬스터 1장을 수비 표시로 특수 소환해요. 레벨은 내 몬스터 1장의 레벨이나 랭크와 같게 바뀌고, 그 몬스터를 포함해서 바로 엑시즈 소환할 수 있어요.'],
+      ['①', '내 필드의 카드 1장을 제외하고, 내 묘지의 레벨이 있는 몬스터 1장을 수비 표시로 특수 소환해요. 레벨은 내 몬스터 1장의 레벨이나 랭크와 같게 바뀌고, 그 몬스터를 포함해서 바로 엑시즈 소환할 수 있어요.'],
       ['②', '묘지에 있을 때 내 엑시즈 몬스터가 필드에서 묘지로 가면, 이 카드를 제외하고 그 몬스터를 수비 표시로 되살려요.'],
     ],
     fetch: [
-      { eff: '①', from: '묘지', how: '특수 소환', what: '내 묘지의 몬스터', pick: (c) => mon(c) && HGB(c), note: '확격보가 아니어도 돼요. 확격보 덱에서 자주 쓰는 것만 보여 줘요.' },
+      { eff: '①', from: '묘지', how: '특수 소환', what: '레벨이 있는 몬스터', pick: (c) => leveled(c) && HGB(c), note: '레벨이 있으면 다른 테마 몬스터도 돼요 (여기엔 확격보만 보여 줘요). 엑시즈·링크 몬스터는 레벨이 없어서 안 돼요.' },
       { eff: '①', from: '엑스트라 덱', how: '엑시즈 소환', what: '엑시즈 몬스터', pick: (c) => c.types.includes('xyz') },
     ],
     tips: ['BA를 링크 소환할 때는 ②를 아끼세요. 엑시즈 몬스터는 BA ②로 한꺼번에 되살릴 수 있어요.'],
@@ -474,7 +474,7 @@ export const GUIDE: Record<string, GuideEntry> = {
       ['③', '내 몬스터 1장을 파괴하는 대가로, 1장 드로우하거나 덱의 확격보 마법 1장을 패로 가져와요.'],
     ],
     fetch: [
-      { eff: '펜듈럼 ①', from: '엑스트라 덱 앞면 · 펜듈럼 존', how: '특수 소환', what: '앞면 카드 (자신 포함)', pick: (c) => HGB(c) && pend(c) },
+      { eff: '펜듈럼 ①', from: '엑스트라 덱 앞면 · 펜듈럼 존', how: '특수 소환', what: '앞면 카드 (자신 포함)', pick: (c) => HGB(c) && pend(c), note: '발동하면 그 턴엔 확격보 몬스터만 특수 소환할 수 있어서, 사실상 확격보 카드만 꺼낼 수 있어요. 그 뒤 묘지의 몬스터 1장도 꺼낼 수 있어요.' },
       { eff: '①', from: '묘지', how: '특수 소환', what: '"확격보" 튜너', pick: (c) => HGB(c) && c.types.includes('tuner') },
       { eff: '③', from: '덱', how: '패에 넣기', what: '"확격보" 마법', pick: (c) => main(c) && HGB(c) && spell(c) },
     ],
