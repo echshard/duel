@@ -205,7 +205,7 @@ export function CardGuide({ onBack, onLesson }: { onBack: () => void; onLesson?:
           )}
 
           <section className="cg-sec">
-            <h3>이 카드로 가져올 수 있는 카드</h3>
+            <h3>이 카드로 가져오거나 소환할 수 있는 카드</h3>
             {g?.fetch?.length ? (
               g.fetch.map((f, i) => {
                 const targets = CARDS.filter(f.pick);
@@ -241,12 +241,12 @@ export function CardGuide({ onBack, onLesson }: { onBack: () => void; onLesson?:
                 );
               })
             ) : (
-              <p className="cg-none">이 카드는 다른 카드를 가져오는 효과가 없어요.</p>
+              <p className="cg-none">이 카드는 다른 카드를 가져오거나 소환하는 효과가 없어요.</p>
             )}
           </section>
 
           <section className="cg-sec">
-            <h3>이 카드를 가져올 수 있는 카드</h3>
+            <h3>이 카드를 가져오거나 소환할 수 있는 카드</h3>
             {fetchers.length ? (
               <ul className="cg-by">
                 {fetchers.map(({ from, f }, i) => (
@@ -262,7 +262,7 @@ export function CardGuide({ onBack, onLesson }: { onBack: () => void; onLesson?:
                 ))}
               </ul>
             ) : (
-              <p className="cg-none">이 카드를 직접 가져오는 카드는 없어요. 드로우나 소환 조건으로 꺼내요.</p>
+              <p className="cg-none">이 카드를 직접 가져오거나 소환하는 카드는 없어요. 드로우하거나 자기 소환 조건으로 꺼내요.</p>
             )}
           </section>
 
